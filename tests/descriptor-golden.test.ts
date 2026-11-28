@@ -17,7 +17,7 @@ class DescriptorGoldenFixture
 {
     private static readonly Here = dirname(fileURLToPath(import.meta.url));
     /** The digest of the fixture (also pinned by src/tests/tenant-idp-component.test.ts). */
-    public static readonly Digest = 'sha256:9c31901b421be0bcce7e4a96ee05f61a8f05bd7f9a4dcc055f0c1d6eebbc6ace';
+    public static readonly Digest = 'sha256:15e5abff6a6991ebeecb3ff16e72f877c66afeab48e5ad3e76a61030ef793f82';
     public static readonly Golden = join(DescriptorGoldenFixture.Here, '..', 'src', 'tests', 'fixtures', 'pragmatic-tenant-idp.component.json');
     private static readonly PackageJson = join(DescriptorGoldenFixture.Here, '..', 'package.json');
     private static readonly Utf8 = 'utf8';
