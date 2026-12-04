@@ -10,7 +10,7 @@ class TenantIdpComponentFixture
 {
     public static readonly Here = dirname(fileURLToPath(import.meta.url))
     public static readonly Golden = join(TenantIdpComponentFixture.Here, 'fixtures', 'pragmatic-tenant-idp.component.json')
-    public static readonly Digest = 'sha256:15e5abff6a6991ebeecb3ff16e72f877c66afeab48e5ad3e76a61030ef793f82'
+    public static readonly Digest = 'sha256:861f88f8d5cb9052a9cf0ee8fd3d3178c904cf38faef1cbadf37dc2ffee888af'
     public static readonly Readers = [['..', 'idp-main.ts'], ['..', 'tenant-idp-database.ts']].map(path => join(TenantIdpComponentFixture.Here, ...path))
     /** Platform-owned: injected by the manifests the console and the platform render, never tenant-configurable, by reason. */
     public static readonly PlatformOwned: Readonly<Record<string, readonly string[]>> = {
