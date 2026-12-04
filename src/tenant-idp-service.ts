@@ -191,7 +191,7 @@ export class TenantIdpService
         signIn.Register(routes);
         protocol.Register(routes);
         new IdpFormRoutes(new Map<string, IFormEndpoint>([
-            [RealmIssuer.TokenPath, new TokenEndpoint(realms, stores.Clients, stores.Codes, stores.RefreshTokens, stores.Sso, issuer, assertions, accessIssuer, resolver, stores.Applications, now)],
+            [RealmIssuer.TokenPath, new TokenEndpoint(realms, stores.Clients, stores.Codes, stores.RefreshTokens, stores.Sso, issuer, assertions, accessIssuer, resolver, stores.Applications, stores.Audit, now)],
             [RealmIssuer.RevocationPath, new RevocationEndpoint(realms, stores.Clients, stores.RefreshTokens)],
         ])).Register(routes);
         S.RegisterAssets(routes, options.LoginPage);

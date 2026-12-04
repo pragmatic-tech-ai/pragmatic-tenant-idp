@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { RealmRoleResolver, RealmRoleScope, SignInFacts } from '@pragmatic-tech-ai/pragmatic-identity-realm';
-import type { IApplicationCatalogue } from '@pragmatic-tech-ai/pragmatic-identity';
+import { AuditEvent, AuditEventKind } from '@pragmatic-tech-ai/pragmatic-identity';
+import type { IApplicationCatalogue, IAuditSink } from '@pragmatic-tech-ai/pragmatic-identity';
 import type { IdpRealmSet } from './idp-realm-set.js';
 import type { IdpRealm } from './idp-realm.js';
 import { RealmSignIn } from './realm-sign-in.js';
 import type { RealmTokenIssuer } from './realm-token-issuer.js';
-import type { AccessTokenIssuer, IssuedAccessToken } from './tokens/access-token-issuer.js';
+import type { AccessTokenIssuer } from './tokens/access-token-issuer.js';
 import type { ClientAssertionVerifier } from './clients/client-assertion-verifier.js';
 import type { OidcClient, SqlIdpClientStore } from './sql-idp-client-store.js';
 import type { SqlAuthorizationCodeStore } from './sql-authorization-code-store.js';
@@ -109,6 +110,9 @@ export class TokenEndpoint
     private static readonly RolesClaim = 'roles';
     private static readonly AppRolesClaim = 'app_roles';
     private static readonly MillisPerSecond = 1000;
+    private static readonly AuditResourceKey = 'resource';
+    private static readonly AuditRolesKey = 'roles';
+    private static readonly AuditReasonKey = 'reason';
     private static readonly IdTokenField = 'id_token';
     private static readonly AccessTokenField = 'access_token';
     private static readonly TokenTypeField = 'token_type';
@@ -132,6 +136,7 @@ export class TokenEndpoint
         private readonly accessIssuer: AccessTokenIssuer,
         private readonly roleResolver: RealmRoleResolver,
         private readonly applications: IApplicationCatalogue,
+        private readonly audit: IAuditSink,
         private readonly now: () => Date = () => new Date())
     {
     }
@@ -175,23 +180,22 @@ export class TokenEndpoint
         const assertion = form.get(T.ClientAssertionField) ?? T.NoValue;
         if (form.get(T.ClientAssertionTypeField) !== T.JwtBearerAssertionType || assertion === T.NoValue)
         {
-            return T.Fail(T.StatusUnauthorized, T.InvalidClient);
+            return await this.RefuseService(realm, T.StatusUnauthorized, T.InvalidClient);
         }
         const client = await this.assertions.Verify(realm.Id, assertion, realm.Issuer);
         if (client === undefined)
         {
-            return T.Fail(T.StatusUnauthorized, T.InvalidClient);
+            return await this.RefuseService(realm, T.StatusUnauthorized, T.InvalidClient);
         }
         const resource = form.get(T.ResourceField) ?? T.NoValue;
         if (resource === T.NoValue || (await this.applications.Application(realm.Id, resource)) === null)
         {
-            return T.Fail(T.StatusBadRequest, T.InvalidTarget);
+            return await this.RefuseService(realm, T.StatusBadRequest, T.InvalidTarget);
         }
-        const token = await this.IssueServiceToken(realm, client, resource);
-        return T.ServiceToken(token.Token, token.ExpiresIn);
+        return await this.IssueServiceToken(realm, client, resource);
     }
 
-    private async IssueServiceToken(realm: IdpRealm, client: OidcClient, resource: string): Promise<IssuedAccessToken>
+    private async IssueServiceToken(realm: IdpRealm, client: OidcClient, resource: string): Promise<ProtocolReply>
     {
         const T = TokenEndpoint;
         const iat = Math.floor(this.now().getTime() / T.MillisPerSecond);
@@ -203,7 +207,20 @@ export class TokenEndpoint
             [T.RolesClaim]: resolved.TenantRoles,
             [T.AppRolesClaim]: appRoles.length > 0 ? { [resource]: appRoles } : {},
         };
-        return this.accessIssuer.IssueService(realm, client, resource, subject, roleClaims, iat);
+        const token = await this.accessIssuer.IssueService(realm, client, resource, subject, roleClaims, iat);
+        await this.audit.Record(new AuditEvent(AuditEventKind.ServiceTokenIssued, realm.Id, subject, this.now(), new Map([
+            [T.AuditResourceKey, resource],
+            [T.AuditRolesKey, resolved.Qualified().join(' ')],
+        ])));
+        return T.ServiceToken(token.Token, token.ExpiresIn);
+    }
+
+    /** Audits a refused service-token request with the reason class only (never the assertion, key or which check failed). */
+    private async RefuseService(realm: IdpRealm, status: number, reason: string): Promise<ProtocolReply>
+    {
+        const T = TokenEndpoint;
+        await this.audit.Record(new AuditEvent(AuditEventKind.ServiceTokenRefused, realm.Id, null, this.now(), new Map([[T.AuditReasonKey, reason]])));
+        return T.Fail(status, reason);
     }
 
     private async ExchangeCode(realm: IdpRealm, client: OidcClient, form: URLSearchParams): Promise<ProtocolReply>
