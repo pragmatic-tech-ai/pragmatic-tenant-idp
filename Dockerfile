@@ -64,7 +64,7 @@ RUN groupadd --system --gid 10001 pragmatic && useradd --system --create-home --
 WORKDIR /workspace/pragmatic-tenant-idp
 
 FROM runtime AS pragmatic-tenant-idp
-RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl && rm -rf /var/lib/apt/lists/*
 COPY --from=build /workspace/pragmatic-tenant-idp/package.json /workspace/pragmatic-tenant-idp/package.json
 COPY --from=build /workspace/pragmatic-tenant-idp/node_modules /workspace/pragmatic-tenant-idp/node_modules
 COPY --from=build /workspace/pragmatic-tenant-idp/dist /workspace/pragmatic-tenant-idp/dist
