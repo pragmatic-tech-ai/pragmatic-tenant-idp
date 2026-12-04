@@ -1,9 +1,11 @@
 import { ClientKind } from './client-kind.js';
+import type { ServiceAccountKey } from '@pragmatic-tech-ai/pragmatic-hive-protocol';
 
 /**
- * A client of a realm: a registered confidential one (holds only the secret's hash, never the secret) or a seeded
- * public one (no secret; `SeededClients`). A client naming a resource audience gets JWT access tokens for that
- * resource (RFC 9068); any other gets the opaque access token no resource server reads.
+ * A client of a realm: a registered confidential one (holds only the secret's hash, never the secret), a seeded
+ * public one (no secret; `SeededClients`), or a service account (no secret, no redirects; authenticates with a signed
+ * `private_key_jwt` client assertion against its registered public JWKs). A client naming a resource audience gets JWT
+ * access tokens for that resource (RFC 9068); any other gets the opaque access token no resource server reads.
  */
 export class OidcClient
 {
@@ -14,7 +16,11 @@ export class OidcClient
         public readonly PostLogoutRedirectUris: readonly string[],
         public readonly SecretHash: string,
         public readonly Kind: ClientKind = ClientKind.Confidential,
-        public readonly ResourceAudience: string | undefined = undefined)
+        public readonly ResourceAudience: string | undefined = undefined,
+        /** The registered public JWKs a service account's client assertion is verified against (empty otherwise). */
+        public readonly Keys: readonly ServiceAccountKey[] = [],
+        /** Whether the client may obtain tokens; a disabled service account gets none (people's clients stay enabled). */
+        public readonly Enabled: boolean = true)
     {
         Object.freeze(this);
     }
@@ -22,6 +28,11 @@ export class OidcClient
     public get IsPublic(): boolean
     {
         return this.Kind === ClientKind.Public;
+    }
+
+    public get IsServiceAccount(): boolean
+    {
+        return this.Kind === ClientKind.ServiceAccount;
     }
 
     /**

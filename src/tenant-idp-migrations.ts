@@ -13,11 +13,18 @@ export class IdpClientMigrations extends SqlMigrationModule
         "DELETE FROM tenant_idp_clients WHERE client_id = 'plexus'",
     ]);
 
+    /** Service accounts (lane B1): a client kind, its registered public JWKs, and whether it may obtain tokens. */
+    private static readonly V3 = new SqlMigration(3, [
+        "ALTER TABLE tenant_idp_clients ADD COLUMN kind text NOT NULL DEFAULT 'confidential'",
+        'ALTER TABLE tenant_idp_clients ADD COLUMN jwks jsonb',
+        'ALTER TABLE tenant_idp_clients ADD COLUMN enabled boolean NOT NULL DEFAULT true',
+    ]);
+
     public readonly Name = 'tenant_idp.clients';
 
     public Migrations(): readonly SqlMigration[]
     {
-        return [IdpClientMigrations.V1, IdpClientMigrations.V2];
+        return [IdpClientMigrations.V1, IdpClientMigrations.V2, IdpClientMigrations.V3];
     }
 }
 
