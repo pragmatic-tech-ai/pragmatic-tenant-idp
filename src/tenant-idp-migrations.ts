@@ -13,11 +13,18 @@ export class IdpClientMigrations extends SqlMigrationModule
         "DELETE FROM tenant_idp_clients WHERE client_id = 'plexus'",
     ]);
 
+    /** Service accounts (lane B1): a client kind, its registered public JWKs, and whether it may obtain tokens. */
+    private static readonly V3 = new SqlMigration(3, [
+        "ALTER TABLE tenant_idp_clients ADD COLUMN kind text NOT NULL DEFAULT 'confidential'",
+        'ALTER TABLE tenant_idp_clients ADD COLUMN jwks jsonb',
+        'ALTER TABLE tenant_idp_clients ADD COLUMN enabled boolean NOT NULL DEFAULT true',
+    ]);
+
     public readonly Name = 'tenant_idp.clients';
 
     public Migrations(): readonly SqlMigration[]
     {
-        return [IdpClientMigrations.V1, IdpClientMigrations.V2];
+        return [IdpClientMigrations.V1, IdpClientMigrations.V2, IdpClientMigrations.V3];
     }
 }
 
@@ -116,6 +123,22 @@ export class IdpRefreshTokenMigrations extends SqlMigrationModule
     public Migrations(): readonly SqlMigration[]
     {
         return [IdpRefreshTokenMigrations.V1, IdpRefreshTokenMigrations.V2];
+    }
+}
+
+/** The one-shot replay guard for service-account client assertions: a jti is kept only until its own `exp` (B1). */
+export class AssertionJtiMigrations extends SqlMigrationModule
+{
+    private static readonly V1 = new SqlMigration(1, [
+        'CREATE TABLE tenant_idp_assertion_jtis (realm_id text NOT NULL, jti text NOT NULL, expires_at timestamptz NOT NULL, PRIMARY KEY (realm_id, jti))',
+        'CREATE INDEX tenant_idp_assertion_jtis_expires ON tenant_idp_assertion_jtis (expires_at)',
+    ]);
+
+    public readonly Name = 'tenant_idp.assertion_jtis';
+
+    public Migrations(): readonly SqlMigration[]
+    {
+        return [AssertionJtiMigrations.V1];
     }
 }
 
