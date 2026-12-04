@@ -36,13 +36,13 @@ export class ProtocolEndpoints
     private static readonly ClaimsField = 'claims_supported';
     private static readonly PromptValuesField = 'prompt_values_supported';
     private static readonly ResponseTypes = ['code'];
-    private static readonly GrantTypes = ['authorization_code', 'refresh_token'];
+    private static readonly GrantTypes = ['authorization_code', 'refresh_token', 'client_credentials'];
     private static readonly SubjectTypes = ['public'];
     private static readonly SigningAlgs = ['RS256'];
     private static readonly ChallengeMethods = ['S256'];
-    private static readonly TokenAuthMethods = ['client_secret_post', 'client_secret_basic', 'none'];
+    private static readonly TokenAuthMethods = ['client_secret_post', 'client_secret_basic', 'none', 'private_key_jwt'];
     private static readonly Scopes = ['openid', 'email', 'profile', 'offline_access'];
-    private static readonly Claims = ['iss', 'sub', 'aud', 'azp', 'iat', 'exp', 'auth_time', 'nonce', 'email', 'email_verified', 'name', 'roles', 'app_roles'];
+    private static readonly Claims = ['iss', 'sub', 'aud', 'azp', 'iat', 'exp', 'auth_time', 'nonce', 'email', 'email_verified', 'name', 'roles', 'app_roles', 'pragmatic_principal'];
     private static readonly ClientIdParam = 'client_id';
     private static readonly PostLogoutParam = 'post_logout_redirect_uri';
     private static readonly StateParam = 'state';

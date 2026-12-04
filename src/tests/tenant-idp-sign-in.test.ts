@@ -47,7 +47,7 @@ describe('the realm sign-in service: sign-in, tokens, sessions', () =>
         assert.equal(doc.authorization_endpoint, doc.issuer + '/protocol/openid-connect/auth');
         assert.equal(doc.token_endpoint, doc.issuer + '/protocol/openid-connect/token');
         assert.equal(doc.end_session_endpoint, doc.issuer + '/protocol/openid-connect/logout');
-        assert.deepEqual(doc.grant_types_supported, ['authorization_code', 'refresh_token']);
+        assert.deepEqual(doc.grant_types_supported, ['authorization_code', 'refresh_token', 'client_credentials']);
         assert.deepEqual(doc.prompt_values_supported, ['none', 'login'], 'no sign-up without a source that offers it');
         const keys = (await host.Http.Send('GET', doc.jwks_uri)).Json();
         assert.equal(keys.keys.length, 1);
