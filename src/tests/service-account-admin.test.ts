@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { ClientKind } from '../clients/client-kind.js';
 import { SqlIdpClientStore } from '../sql-idp-client-store.js';
 import { RealmTestConfiguration } from './realm-test-configuration.js';
 import { TenantIdpTestHost } from './tenant-idp-test-host.js';
@@ -71,6 +72,16 @@ describe('service-account admin CRUD', () =>
         await host.Admin('POST', F.Realm + '/service-accounts', { clientId: 'svc-gone', jwk: F.Jwk('k1') });
         assert.equal((await host.Admin('DELETE', F.Realm + '/service-accounts/svc-gone')).Status, 200);
         assert.equal(await clients.Find(F.Realm, 'svc-gone'), undefined);
+    });
+
+    it('refuses a confidential-client registration over an existing service account (409, no secret planted)', async () =>
+    {
+        await host.Admin('POST', F.Realm + '/service-accounts', { clientId: 'svc-collide', jwk: F.Jwk('k1') });
+        const reply = await host.Admin('POST', F.Realm + '/clients', { clientId: 'svc-collide', secret: 'a-secret', redirectUris: ['https://x.example/cb'] });
+        assert.equal(reply.Status, 409);
+        const still = await clients.Find(F.Realm, 'svc-collide');
+        assert.equal(still?.Kind, ClientKind.ServiceAccount);
+        assert.equal(still?.SecretHash, '');
     });
 
     it('refuses a JWK carrying private key material with invalid_body', async () =>

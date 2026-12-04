@@ -78,6 +78,26 @@ SqlTestSessions.Describe('service-account client storage', (makeSession, label) 
             assert.equal((await clients.Find(F.Realm, F.Account))?.Enabled, true);
         });
 
+        it('refuses to register a confidential client over an existing service account (never plants a secret)', async () =>
+        {
+            const F = KeyFixture;
+            const clients = await SqlIdpClientStore.Open(await makeSession());
+            await clients.RegisterServiceAccount(F.Realm, F.Account, F.Key('k1'));
+            await assert.rejects(() => clients.Register(F.Realm, F.Account, ['https://x.example/cb'], 'a-secret'));
+            const still = await clients.Find(F.Realm, F.Account);
+            assert.equal(still?.Kind, ClientKind.ServiceAccount);
+            assert.equal(still?.SecretHash, '');
+        });
+
+        it('refuses a second key that duplicates an existing kid', async () =>
+        {
+            const F = KeyFixture;
+            const clients = await SqlIdpClientStore.Open(await makeSession());
+            await clients.RegisterServiceAccount(F.Realm, F.Account, F.Key('k1'));
+            await assert.rejects(() => clients.AddKey(F.Realm, F.Account, F.Key('k1')));
+            assert.deepEqual((await clients.Find(F.Realm, F.Account))?.Keys.map(k => k.KeyId), ['k1']);
+        });
+
         it('rejects a JWK carrying private key material at parse time', () =>
         {
             assert.doesNotThrow(() => KeyFixture.Key('k1'));

@@ -16,6 +16,7 @@ export class ServiceAccountKeyError extends Error
     private static readonly ErrorName = 'ServiceAccountKeyError';
     public static readonly TooMany = 'a service account holds at most two keys';
     public static readonly LastKey = 'a service account must keep at least one key';
+    public static readonly DuplicateKid = 'a service account key kid must be unique';
     public static readonly Unknown = 'no such service account';
 
     public constructor(message: string)
@@ -85,6 +86,11 @@ export class SqlIdpClientStore
             throw new ReservedClientError(clientId);
         }
         const existing = await this.Find(realmId, clientId);
+        if (existing !== undefined && existing.IsServiceAccount)
+        {
+            // A service account holds only public JWKs and no secret: a confidential registration must never clobber it.
+            throw new ReservedClientError(clientId);
+        }
         const rotated = existing !== undefined && !(await this.hasher.Verify(secret, existing.SecretHash));
         const hash = await this.hasher.Hash(secret);
         await this.session.Execute(SqlIdpClientStore.UpsertSql, [realmId, clientId, SqlJson.Write([...redirectUris]), SqlJson.Write([...postLogoutRedirectUris]), hash, new Date()]);
@@ -154,6 +160,11 @@ export class SqlIdpClientStore
         if (keys.length >= SqlIdpClientStore.MaxKeys)
         {
             throw new ServiceAccountKeyError(ServiceAccountKeyError.TooMany);
+        }
+        if (keys.some(existing => existing.KeyId === key.KeyId))
+        {
+            // Two keys sharing a kid make the JWKS ambiguous at verification; a rotation key must carry a fresh kid.
+            throw new ServiceAccountKeyError(ServiceAccountKeyError.DuplicateKid);
         }
         keys.push(key);
         await this.WriteKeys(realmId, clientId, keys);

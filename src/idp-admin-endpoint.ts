@@ -6,7 +6,7 @@ import { RoleMappingError, type RoleMappingService } from '@pragmatic-tech-ai/pr
 import { ServiceAccountKey } from '@pragmatic-tech-ai/pragmatic-hive-protocol';
 import { SeededClients } from './clients/seeded-clients.js';
 import { ReservedRealmError, type IdpRealmSet } from './idp-realm-set.js';
-import { ServiceAccountKeyError, type SqlIdpClientStore } from './sql-idp-client-store.js';
+import { ReservedClientError, ServiceAccountKeyError, type SqlIdpClientStore } from './sql-idp-client-store.js';
 import type { SqlRefreshTokenStore } from './sql-refresh-token-store.js';
 import type { SqlSsoSessionStore } from './sql-sso-session-store.js';
 import type { IRealmSecretsHomeStores } from './realm-secrets-import.js';
@@ -173,6 +173,10 @@ export class IdpAdminEndpoint
             if (err instanceof ServiceAccountKeyError)
             {
                 return A.Fail(A.ConflictStatus, A.KeyRefusedCode);
+            }
+            if (err instanceof ReservedClientError)
+            {
+                return A.Fail(A.ConflictStatus, A.ReservedClientCode);
             }
             throw err;
         }
