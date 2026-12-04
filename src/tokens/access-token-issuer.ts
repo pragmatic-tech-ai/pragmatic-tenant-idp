@@ -34,6 +34,11 @@ export class AccessTokenIssuer
     private static readonly JtiClaim = 'jti';
     private static readonly SidClaim = 'sid';
     private static readonly EmailClaim = 'email';
+    private static readonly PrincipalClaim = 'pragmatic_principal';
+    private static readonly PersonPrincipal = 'person';
+    private static readonly ServicePrincipal = 'service';
+    /** A service token lives a fixed 300s (spec §5, Q11). */
+    private static readonly ServiceTokenSeconds = 300;
     private static readonly OpaqueBytes = 32;
     private static readonly OpaqueEncoding = 'base64url';
 
@@ -65,8 +70,33 @@ export class AccessTokenIssuer
             [A.JtiClaim]: randomUUID(),
             [A.SidClaim]: familyId,
             [A.EmailClaim]: signIn.Email,
+            [A.PrincipalClaim]: A.PersonPrincipal,
             ...roleClaims,
         };
         return new IssuedAccessToken(await this.signingKey.Sign(claims, JwtHeaderType.AccessToken), lifetime);
+    }
+
+    /**
+     * A service account's access token (`client_credentials`): `typ at+jwt`; `sub` the service principal (`service:<id>`,
+     * built by the caller so the one home of that prefix is the role resolver it must match); `aud` the one requested
+     * resource; `azp` = `client_id` = the id; a fixed 300s life; `pragmatic_principal: service`; the tenant `roles` and
+     * the resource application's `app_roles` only. No `email`, no `sid`, no ID token — it is not a person.
+     */
+    public async IssueService(realm: IdpRealm, client: OidcClient, resource: string, subject: string, roleClaims: Record<string, unknown>, iat: number): Promise<IssuedAccessToken>
+    {
+        const A = AccessTokenIssuer;
+        const claims: Record<string, unknown> = {
+            [A.IssClaim]: realm.Issuer,
+            [A.SubClaim]: subject,
+            [A.AudClaim]: resource,
+            [A.AzpClaim]: client.ClientId,
+            [A.ClientIdClaim]: client.ClientId,
+            [A.IatClaim]: iat,
+            [A.ExpClaim]: iat + A.ServiceTokenSeconds,
+            [A.JtiClaim]: randomUUID(),
+            [A.PrincipalClaim]: A.ServicePrincipal,
+            ...roleClaims,
+        };
+        return new IssuedAccessToken(await this.signingKey.Sign(claims, JwtHeaderType.AccessToken), A.ServiceTokenSeconds);
     }
 }

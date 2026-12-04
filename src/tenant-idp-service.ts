@@ -20,6 +20,8 @@ import { ProtocolEndpoints } from './protocol-endpoints.js';
 import type { IRealmSecretsHome, RealmConfiguration } from './realm-configuration-reader.js';
 import type { RealmSettings } from './realm-settings.js';
 import { RealmTokenIssuer } from './realm-token-issuer.js';
+import { AccessTokenIssuer } from './tokens/access-token-issuer.js';
+import { ClientAssertionVerifier } from './clients/client-assertion-verifier.js';
 import { SignInCompletion } from './sign-in-completion.js';
 import type { TenantIdpDatabase, TenantIdpStores } from './tenant-idp-database.js';
 import { RevocationEndpoint, TokenEndpoint } from './token-endpoint.js';
@@ -179,6 +181,8 @@ export class TenantIdpService
         const roles = new RoleMappingService(TenantRoleRegistry.Standard, stores.Applications, stores.RoleMappings);
         const resolver = new RealmRoleResolver(TenantRoleRegistry.Standard, stores.Applications, stores.RoleMappings);
         const issuer = new RealmTokenIssuer(options.SigningKey, resolver, now);
+        const accessIssuer = new AccessTokenIssuer(options.SigningKey);
+        const assertions = new ClientAssertionVerifier(stores.Clients, stores.AssertionJtis, now);
         const completion = new SignInCompletion(stores.Codes, stores.Sso, stores.RefreshTokens, options.SecureCookie);
         const throttles = new IdpLoginThrottles(stores.Throttles, () => now().getTime());
         const signIn = new SignInEndpoints(realms, stores.Clients, stores.Sso, completion, options.LoginPage, throttles, options.SecureCookie, now);
@@ -187,7 +191,7 @@ export class TenantIdpService
         signIn.Register(routes);
         protocol.Register(routes);
         new IdpFormRoutes(new Map<string, IFormEndpoint>([
-            [RealmIssuer.TokenPath, new TokenEndpoint(realms, stores.Clients, stores.Codes, stores.RefreshTokens, stores.Sso, issuer)],
+            [RealmIssuer.TokenPath, new TokenEndpoint(realms, stores.Clients, stores.Codes, stores.RefreshTokens, stores.Sso, issuer, assertions, accessIssuer, resolver, stores.Applications, now)],
             [RealmIssuer.RevocationPath, new RevocationEndpoint(realms, stores.Clients, stores.RefreshTokens)],
         ])).Register(routes);
         S.RegisterAssets(routes, options.LoginPage);

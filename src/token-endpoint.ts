@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
+import { RealmRoleResolver, RealmRoleScope, SignInFacts } from '@pragmatic-tech-ai/pragmatic-identity-realm';
+import type { IApplicationCatalogue } from '@pragmatic-tech-ai/pragmatic-identity';
 import type { IdpRealmSet } from './idp-realm-set.js';
 import type { IdpRealm } from './idp-realm.js';
 import { RealmSignIn } from './realm-sign-in.js';
 import type { RealmTokenIssuer } from './realm-token-issuer.js';
+import type { AccessTokenIssuer, IssuedAccessToken } from './tokens/access-token-issuer.js';
+import type { ClientAssertionVerifier } from './clients/client-assertion-verifier.js';
 import type { OidcClient, SqlIdpClientStore } from './sql-idp-client-store.js';
 import type { SqlAuthorizationCodeStore } from './sql-authorization-code-store.js';
 import { RefreshOutcome, type SqlRefreshTokenStore } from './sql-refresh-token-store.js';
@@ -87,15 +91,24 @@ export class TokenEndpoint
     private static readonly GrantTypeField = 'grant_type';
     private static readonly AuthorizationCodeGrant = 'authorization_code';
     private static readonly RefreshTokenGrant = 'refresh_token';
+    private static readonly ClientCredentialsGrant = 'client_credentials';
     private static readonly CodeField = 'code';
     private static readonly VerifierField = 'code_verifier';
     private static readonly RedirectField = 'redirect_uri';
     private static readonly RefreshTokenField = 'refresh_token';
+    private static readonly ClientAssertionField = 'client_assertion';
+    private static readonly ClientAssertionTypeField = 'client_assertion_type';
+    private static readonly JwtBearerAssertionType = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
+    private static readonly ResourceField = 'resource';
     private static readonly ErrorField = 'error';
     private static readonly InvalidGrant = 'invalid_grant';
     private static readonly InvalidClient = 'invalid_client';
+    private static readonly InvalidTarget = 'invalid_target';
     private static readonly UnsupportedGrantType = 'unsupported_grant_type';
     private static readonly InvalidRequest = 'invalid_request';
+    private static readonly RolesClaim = 'roles';
+    private static readonly AppRolesClaim = 'app_roles';
+    private static readonly MillisPerSecond = 1000;
     private static readonly IdTokenField = 'id_token';
     private static readonly AccessTokenField = 'access_token';
     private static readonly TokenTypeField = 'token_type';
@@ -114,7 +127,12 @@ export class TokenEndpoint
         private readonly codes: SqlAuthorizationCodeStore,
         private readonly refreshTokens: SqlRefreshTokenStore,
         private readonly sso: SqlSsoSessionStore,
-        private readonly issuer: RealmTokenIssuer)
+        private readonly issuer: RealmTokenIssuer,
+        private readonly assertions: ClientAssertionVerifier,
+        private readonly accessIssuer: AccessTokenIssuer,
+        private readonly roleResolver: RealmRoleResolver,
+        private readonly applications: IApplicationCatalogue,
+        private readonly now: () => Date = () => new Date())
     {
     }
 
@@ -127,6 +145,10 @@ export class TokenEndpoint
             return T.Fail(T.StatusBadRequest, T.InvalidRequest);
         }
         const grantType = form.get(T.GrantTypeField);
+        if (grantType === T.ClientCredentialsGrant)
+        {
+            return await this.ExchangeClientCredentials(realm, form);
+        }
         if (grantType !== T.AuthorizationCodeGrant && grantType !== T.RefreshTokenGrant)
         {
             return T.Fail(T.StatusBadRequest, T.UnsupportedGrantType);
@@ -138,6 +160,50 @@ export class TokenEndpoint
             return T.Fail(T.StatusUnauthorized, T.InvalidClient);
         }
         return grantType === T.AuthorizationCodeGrant ? await this.ExchangeCode(realm, client, form) : await this.Refresh(realm, client, form);
+    }
+
+    /**
+     * `grant_type=client_credentials` with a `private_key_jwt` client assertion (RFC 7523). The assertion authenticates
+     * the service account (and is one-shot: its `jti` is consumed here); only then is the `resource` checked, so an
+     * unauthenticated caller learns nothing of which resources exist. A valid exchange yields a service `at+jwt` for
+     * the one requested resource, with the tenant roles and that application's roles resolved now; no refresh, no ID
+     * token. An invalid assertion or disabled account is `invalid_client`; an unknown resource is `invalid_target`.
+     */
+    private async ExchangeClientCredentials(realm: IdpRealm, form: URLSearchParams): Promise<ProtocolReply>
+    {
+        const T = TokenEndpoint;
+        const assertion = form.get(T.ClientAssertionField) ?? T.NoValue;
+        if (form.get(T.ClientAssertionTypeField) !== T.JwtBearerAssertionType || assertion === T.NoValue)
+        {
+            return T.Fail(T.StatusUnauthorized, T.InvalidClient);
+        }
+        const client = await this.assertions.Verify(realm.Id, assertion, realm.Issuer);
+        if (client === undefined)
+        {
+            return T.Fail(T.StatusUnauthorized, T.InvalidClient);
+        }
+        const resource = form.get(T.ResourceField) ?? T.NoValue;
+        if (resource === T.NoValue || (await this.applications.Application(realm.Id, resource)) === null)
+        {
+            return T.Fail(T.StatusBadRequest, T.InvalidTarget);
+        }
+        const token = await this.IssueServiceToken(realm, client, resource);
+        return T.ServiceToken(token.Token, token.ExpiresIn);
+    }
+
+    private async IssueServiceToken(realm: IdpRealm, client: OidcClient, resource: string): Promise<IssuedAccessToken>
+    {
+        const T = TokenEndpoint;
+        const iat = Math.floor(this.now().getTime() / T.MillisPerSecond);
+        const subject = RealmRoleResolver.ServicePrincipalPrefix + client.ClientId;
+        const facts = new SignInFacts(subject, RealmRoleResolver.ServiceSource, subject, []);
+        const resolved = await this.roleResolver.Resolve(new RealmRoleScope(realm.Id, realm.Settings.SourceIds()), facts);
+        const appRoles = resolved.RolesOf(resource);
+        const roleClaims: Record<string, unknown> = {
+            [T.RolesClaim]: resolved.TenantRoles,
+            [T.AppRolesClaim]: appRoles.length > 0 ? { [resource]: appRoles } : {},
+        };
+        return this.accessIssuer.IssueService(realm, client, resource, subject, roleClaims, iat);
     }
 
     private async ExchangeCode(realm: IdpRealm, client: OidcClient, form: URLSearchParams): Promise<ProtocolReply>
@@ -223,6 +289,17 @@ export class TokenEndpoint
             [T.TokenTypeField]: T.BearerType,
             [T.ExpiresInField]: expiresIn,
             [T.RefreshTokenField]: refreshToken,
+        });
+    }
+
+    /** A service token answer: the `at+jwt` access token only — no ID token and no refresh token (RFC 6749 §4.4.3). */
+    private static ServiceToken(accessToken: string, expiresIn: number): ProtocolReply
+    {
+        const T = TokenEndpoint;
+        return new ProtocolReply(T.StatusOk, {
+            [T.AccessTokenField]: accessToken,
+            [T.TokenTypeField]: T.BearerType,
+            [T.ExpiresInField]: expiresIn,
         });
     }
 
