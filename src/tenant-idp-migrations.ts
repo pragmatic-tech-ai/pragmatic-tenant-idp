@@ -126,6 +126,22 @@ export class IdpRefreshTokenMigrations extends SqlMigrationModule
     }
 }
 
+/** The one-shot replay guard for service-account client assertions: a jti is kept only until its own `exp` (B1). */
+export class AssertionJtiMigrations extends SqlMigrationModule
+{
+    private static readonly V1 = new SqlMigration(1, [
+        'CREATE TABLE tenant_idp_assertion_jtis (realm_id text NOT NULL, jti text NOT NULL, expires_at timestamptz NOT NULL, PRIMARY KEY (realm_id, jti))',
+        'CREATE INDEX tenant_idp_assertion_jtis_expires ON tenant_idp_assertion_jtis (expires_at)',
+    ]);
+
+    public readonly Name = 'tenant_idp.assertion_jtis';
+
+    public Migrations(): readonly SqlMigration[]
+    {
+        return [AssertionJtiMigrations.V1];
+    }
+}
+
 /** Realms whose configuration secrets moved from the service's own sealed store into the realm secrets home (2.5). */
 export class IdpRealmSecretsImportMigrations extends SqlMigrationModule
 {

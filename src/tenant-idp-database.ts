@@ -9,6 +9,7 @@ import { SqlIdpFederatedAccounts } from './sql-idp-federated-accounts.js';
 import { SqlAuthorizationCodeStore } from './sql-authorization-code-store.js';
 import { SqlSsoSessionStore } from './sql-sso-session-store.js';
 import { SqlRefreshTokenStore } from './sql-refresh-token-store.js';
+import { SqlAssertionJtiStore } from './sql-assertion-jti-store.js';
 
 /** The database URL setting is missing or blank (the service stores everything in its own Postgres). */
 export class TenantIdpDatabaseMissingError extends Error
@@ -40,7 +41,8 @@ export class TenantIdpStores
         public readonly Federated: SqlIdpFederatedAccounts,
         public readonly Codes: SqlAuthorizationCodeStore,
         public readonly Sso: SqlSsoSessionStore,
-        public readonly RefreshTokens: SqlRefreshTokenStore)
+        public readonly RefreshTokens: SqlRefreshTokenStore,
+        public readonly AssertionJtis: SqlAssertionJtiStore)
     {
         Object.freeze(this);
     }
@@ -126,7 +128,8 @@ export class TenantIdpDatabase
             await SqlIdpFederatedAccounts.Open(s),
             await SqlAuthorizationCodeStore.Open(s, now),
             await SqlSsoSessionStore.Open(s, now),
-            await SqlRefreshTokenStore.Open(s, now));
+            await SqlRefreshTokenStore.Open(s, now),
+            await SqlAssertionJtiStore.Open(s, now));
     }
 
     /** A realm's sealed secrets (AES-256-GCM under the master key, scope `tenant-idp/<realm>`). */
