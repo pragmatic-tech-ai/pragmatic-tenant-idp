@@ -3,9 +3,10 @@ import { ComponentDescriptorCodec } from '@pragmatic-tech-ai/pragmatic-component
 import { ApplicationDeclaration, InvalidRealmRoleError, RealmRole, RoleMapping, RoleMember } from '@pragmatic-tech-ai/pragmatic-identity';
 import type { IApplicationCatalogue } from '@pragmatic-tech-ai/pragmatic-identity';
 import { RoleMappingError, type RoleMappingService } from '@pragmatic-tech-ai/pragmatic-identity-realm';
+import { ServiceAccountKey } from '@pragmatic-tech-ai/pragmatic-hive-protocol';
 import { SeededClients } from './clients/seeded-clients.js';
 import { ReservedRealmError, type IdpRealmSet } from './idp-realm-set.js';
-import type { SqlIdpClientStore } from './sql-idp-client-store.js';
+import { ServiceAccountKeyError, type SqlIdpClientStore } from './sql-idp-client-store.js';
 import type { SqlRefreshTokenStore } from './sql-refresh-token-store.js';
 import type { SqlSsoSessionStore } from './sql-sso-session-store.js';
 import type { IRealmSecretsHomeStores } from './realm-secrets-import.js';
@@ -52,9 +53,12 @@ export class IdpAdminEndpoint
     private static readonly RealmsSegment = 'realms';
     private static readonly AccountsSegment = 'accounts';
     private static readonly ClientsSegment = 'clients';
+    private static readonly ServiceAccountsSegment = 'service-accounts';
     private static readonly PasswordSegment = 'password';
     private static readonly DisableSegment = 'disable';
     private static readonly EnableSegment = 'enable';
+    private static readonly AddKeySegment = 'add-key';
+    private static readonly RemoveKeySegment = 'remove-key';
     private static readonly DisabledField = 'disabled';
     private static readonly HttpsProtocol = 'https:';
     private static readonly HttpProtocol = 'http:';
@@ -106,6 +110,14 @@ export class IdpAdminEndpoint
     private static readonly SourcesField = 'sources';
     private static readonly PrincipalIdField = 'principalId';
     private static readonly ClientIdField = 'clientId';
+    private static readonly JwkField = 'jwk';
+    private static readonly KidField = 'kid';
+    private static readonly KeysField = 'keys';
+    private static readonly EnabledField = 'enabled';
+    /** A service account id: lowercase, 3-63 chars, unique across all clients of the realm (spec §5). */
+    private static readonly ServiceClientId = /^[a-z][a-z0-9-]{2,62}$/;
+    private static readonly ClientExistsCode = 'client_exists';
+    private static readonly KeyRefusedCode = 'key_refused';
     private static readonly DisplayNameField = 'displayName';
     private static readonly EmailField = 'email';
     private static readonly PasswordField = 'password';
@@ -158,6 +170,10 @@ export class IdpAdminEndpoint
             {
                 return A.Fail(A.BadRequestStatus, err.Reason);
             }
+            if (err instanceof ServiceAccountKeyError)
+            {
+                return A.Fail(A.ConflictStatus, A.KeyRefusedCode);
+            }
             throw err;
         }
     }
@@ -179,6 +195,8 @@ export class IdpAdminEndpoint
             {
                 case A.AccountsSegment + A.PostMethod: return await this.PostAccount(realmId, body);
                 case A.ClientsSegment + A.PostMethod: return await this.PostClient(realmId, body);
+                case A.ServiceAccountsSegment + A.GetMethod: return await this.GetServiceAccounts(realmId);
+                case A.ServiceAccountsSegment + A.PostMethod: return await this.PostServiceAccount(realmId, body);
                 case A.RolesSegment + A.GetMethod: return await this.GetRoles(realmId);
                 case A.MappingsSegment + A.GetMethod: return await this.GetMappings(realmId);
                 case A.MappingsSegment + A.PostMethod: return await this.AddMapping(realmId, body);
@@ -191,6 +209,7 @@ export class IdpAdminEndpoint
             switch (resource + method)
             {
                 case A.ClientsSegment + A.DeleteMethod: return await this.DeleteClient(realmId, item);
+                case A.ServiceAccountsSegment + A.DeleteMethod: return await this.DeleteServiceAccount(realmId, item);
                 case A.ApplicationsSegment + A.PutMethod: return await this.PutApplication(realmId, item, body);
                 case A.ApplicationsSegment + A.DeleteMethod: return await this.DeleteApplication(realmId, item);
                 case A.SecretsSegment + A.PutMethod: return await this.PutSecret(realmId, item, body);
@@ -205,6 +224,17 @@ export class IdpAdminEndpoint
                 case A.PasswordSegment: return await this.PostPasswordReset(realmId, item, body);
                 case A.DisableSegment: return await this.SetDisabled(realmId, item, true);
                 case A.EnableSegment: return await this.SetDisabled(realmId, item, false);
+                default: return A.NotFound();
+            }
+        }
+        if (segments.length === A.ActionPathLength && item !== undefined && resource === A.ServiceAccountsSegment && method === A.PostMethod)
+        {
+            switch (segments[A.ActionIndex])
+            {
+                case A.EnableSegment: return await this.SetServiceEnabled(realmId, item, true);
+                case A.DisableSegment: return await this.SetServiceEnabled(realmId, item, false);
+                case A.AddKeySegment: return await this.AddServiceKey(realmId, item, body);
+                case A.RemoveKeySegment: return await this.RemoveServiceKey(realmId, item, body);
                 default: return A.NotFound();
             }
         }
@@ -347,6 +377,118 @@ export class IdpAdminEndpoint
         await this.stores.Clients.Remove(realmId, clientId);
         await this.stores.RefreshTokens.RevokeClient(realmId, clientId);
         return new AdminResult(IdpAdminEndpoint.OkStatus, { [IdpAdminEndpoint.ClientIdField]: clientId });
+    }
+
+    /** The realm's service accounts: id, enabled flag, and the `kid`s of its public keys (never any key material beyond). */
+    private async GetServiceAccounts(realmId: string): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const accounts = (await this.stores.Clients.List(realmId)).filter(client => client.IsServiceAccount);
+        return new AdminResult(A.OkStatus, accounts.map(account => ({
+            [A.ClientIdField]: account.ClientId,
+            [A.EnabledField]: account.Enabled,
+            [A.KeysField]: account.Keys.map(key => key.KeyId),
+        })));
+    }
+
+    /** Creates a service account with its first public JWK; a private-member or malformed JWK is `invalid_body`. */
+    private async PostServiceAccount(realmId: string, body: unknown): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const fields = A.AsRecord(body);
+        const clientId = A.NonEmptyString(fields?.[A.ClientIdField]);
+        if (clientId !== undefined && SeededClients.IsSeeded(clientId))
+        {
+            return A.Fail(A.ConflictStatus, A.ReservedClientCode);
+        }
+        if (clientId === undefined || !A.ServiceClientId.test(clientId) || fields?.[A.JwkField] === undefined)
+        {
+            return A.InvalidBody();
+        }
+        const key = A.ServiceKeyOf(fields[A.JwkField]);
+        if (key === undefined)
+        {
+            return A.InvalidBody();
+        }
+        if (!(await this.stores.Clients.RegisterServiceAccount(realmId, clientId, key)))
+        {
+            return A.Fail(A.ConflictStatus, A.ClientExistsCode);
+        }
+        return new AdminResult(A.OkStatus, { [A.ClientIdField]: clientId });
+    }
+
+    /** Idempotent teardown of a service account (404 when it is not one of the realm's service accounts). */
+    private async DeleteServiceAccount(realmId: string, clientId: string): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const client = await this.stores.Clients.Find(realmId, clientId);
+        if (client === undefined || !client.IsServiceAccount)
+        {
+            return A.Fail(A.NotFoundStatus, A.NotFoundCode);
+        }
+        await this.stores.Clients.Remove(realmId, clientId);
+        return new AdminResult(A.OkStatus, { [A.ClientIdField]: clientId });
+    }
+
+    private async SetServiceEnabled(realmId: string, clientId: string, enabled: boolean): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        if (!(await this.stores.Clients.SetEnabled(realmId, clientId, enabled)))
+        {
+            return A.Fail(A.NotFoundStatus, A.NotFoundCode);
+        }
+        return new AdminResult(A.OkStatus, { [A.ClientIdField]: clientId, [A.EnabledField]: enabled });
+    }
+
+    private async AddServiceKey(realmId: string, clientId: string, body: unknown): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        if (!(await this.IsServiceAccount(realmId, clientId)))
+        {
+            return A.Fail(A.NotFoundStatus, A.NotFoundCode);
+        }
+        const key = A.ServiceKeyOf(A.AsRecord(body)?.[A.JwkField]);
+        if (key === undefined)
+        {
+            return A.InvalidBody();
+        }
+        await this.stores.Clients.AddKey(realmId, clientId, key);
+        return new AdminResult(A.OkStatus, { [A.ClientIdField]: clientId });
+    }
+
+    private async RemoveServiceKey(realmId: string, clientId: string, body: unknown): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        if (!(await this.IsServiceAccount(realmId, clientId)))
+        {
+            return A.Fail(A.NotFoundStatus, A.NotFoundCode);
+        }
+        const kid = A.NonEmptyString(A.AsRecord(body)?.[A.KidField]);
+        if (kid === undefined)
+        {
+            return A.InvalidBody();
+        }
+        await this.stores.Clients.RemoveKey(realmId, clientId, kid);
+        return new AdminResult(A.OkStatus, { [A.ClientIdField]: clientId });
+    }
+
+    private async IsServiceAccount(realmId: string, clientId: string): Promise<boolean>
+    {
+        const client = await this.stores.Clients.Find(realmId, clientId);
+        return client !== undefined && client.IsServiceAccount;
+    }
+
+    /** Parses a public JWK into a service-account key (private members, bad shapes and oversize keys are rejected). */
+    private static ServiceKeyOf(jwk: unknown): ServiceAccountKey | undefined
+    {
+        try
+        {
+            return ServiceAccountKey.Parse(jwk, IdpAdminEndpoint.JwkField);
+        }
+        catch
+        {
+            return undefined;
+        }
     }
 
     private async GetRoles(realmId: string): Promise<AdminResult>
