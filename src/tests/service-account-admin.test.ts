@@ -11,10 +11,16 @@ class AdminFixture
     public static readonly Account = 'svc-admin-1';
     private static readonly X = 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU';
     private static readonly Y = 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0';
+    private static readonly Modulus = 'sXchDaQebHnPiGvyDOAT4saGEUetSyo9MKLOoWFsueri23bOdgWp4Dy1WlUzewbgBHod5pcM9H95GQRV3JDXboIRROSBigeC5yjU1hGzHHyXss8UDprecbAYxknTcQkhslANGRUZmdTOQ5qTRsLAt6BTYuyvVRdhS8exSZEy_c4gs_7svlJJQ4H9_NxsiIoLwAEk7-Q3UXERGYw_75IDrGA84-lA_-Ct4eTlXHBIY2EaV7t7LjJaynVJCpkv4LKjTTAumiGUIuQhrNhZLuF_RJLqHpM2kgWFLU7-VTdL1VbC2tejvcI2BlMkEpk1BzBZI0KQB0GaDWFLN-aEAw3vRw';
 
     public static Jwk(kid: string): Record<string, unknown>
     {
         return { kty: 'EC', kid, use: 'sig', alg: 'ES256', crv: 'P-256', x: AdminFixture.X, y: AdminFixture.Y };
+    }
+
+    public static RsaJwk(kid: string, alg: string): Record<string, unknown>
+    {
+        return { kty: 'RSA', kid, use: 'sig', alg, n: AdminFixture.Modulus, e: 'AQAB' };
     }
 
     public static PrivateJwk(kid: string): Record<string, unknown>
@@ -83,6 +89,35 @@ describe('service-account admin CRUD', () =>
         assert.equal(still?.Kind, ClientKind.ServiceAccount);
         assert.equal(still?.SecretHash, '');
     });
+
+    it('accepts an RS256 key, the other algorithm the assertion verifier honours', async () =>
+    {
+        const reply = await host.Admin('POST', F.Realm + '/service-accounts', { clientId: 'svc-rsa', jwk: F.RsaJwk('k1', 'RS256') });
+        assert.equal(reply.Status, 200);
+    });
+
+    for (const [label, jwk] of [
+        ['ES384', { ...AdminFixture.Jwk('k1'), alg: 'ES384', crv: 'P-384' }],
+        ['ES512', { ...AdminFixture.Jwk('k1'), alg: 'ES512', crv: 'P-521' }],
+        ['ES256 on P-384', { ...AdminFixture.Jwk('k1'), crv: 'P-384' }],
+        ['RS384', AdminFixture.RsaJwk('k1', 'RS384')],
+        ['PS256', AdminFixture.RsaJwk('k1', 'PS256')],
+    ] as const)
+    {
+        it(`refuses an unusable ${label} key on create and on add-key with invalid_body`, async () =>
+        {
+            const created = await host.Admin('POST', F.Realm + '/service-accounts', { clientId: 'svc-alg', jwk });
+            assert.equal(created.Status, 400);
+            assert.equal(created.Json().error, 'invalid_body');
+            assert.equal(await clients.Find(F.Realm, 'svc-alg'), undefined);
+
+            await host.Admin('POST', F.Realm + '/service-accounts', { clientId: 'svc-alg-add', jwk: F.Jwk('k1') });
+            const added = await host.Admin('POST', F.Realm + '/service-accounts/svc-alg-add/add-key', { jwk: { ...jwk, kid: 'k2' } });
+            assert.equal(added.Status, 400);
+            assert.equal(added.Json().error, 'invalid_body');
+            assert.deepEqual((await clients.Find(F.Realm, 'svc-alg-add'))?.Keys.map(key => key.KeyId), ['k1']);
+        });
+    }
 
     it('refuses a JWK carrying private key material with invalid_body', async () =>
     {

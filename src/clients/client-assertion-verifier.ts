@@ -14,7 +14,10 @@ import type { OidcClient } from './oidc-client.js';
  */
 export class ClientAssertionVerifier
 {
-    private static readonly AllowedAlgorithms: readonly string[] = ['ES256', 'RS256'];
+    /** The only assertion algorithms honoured — also the only keys the admin API registers (an other key could never sign one). */
+    public static readonly AllowedAlgorithms: readonly string[] = ['ES256', 'RS256'];
+    /** ES256 is ECDSA over P-256 (RFC 7518 §3.4): an ES256 key on another curve could never verify. */
+    public static readonly Es256Curve = 'P-256';
     private static readonly RequiredClaims: readonly string[] = ['iss', 'sub', 'exp', 'iat', 'jti'];
     private static readonly MaxAssertionLifetimeSeconds = 60;
     private static readonly DefaultSkewSeconds = 5;
