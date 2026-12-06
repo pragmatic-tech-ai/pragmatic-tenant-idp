@@ -4,6 +4,7 @@ import { ApplicationDeclaration, InvalidRealmRoleError, RealmRole, RoleMapping, 
 import type { IApplicationCatalogue } from '@pragmatic-tech-ai/pragmatic-identity';
 import { RoleMappingError, type RoleMappingService } from '@pragmatic-tech-ai/pragmatic-identity-realm';
 import { ServiceAccountKey } from '@pragmatic-tech-ai/pragmatic-hive-protocol';
+import { ClientAssertionVerifier } from './clients/client-assertion-verifier.js';
 import { SeededClients } from './clients/seeded-clients.js';
 import { ReservedRealmError, type IdpRealmSet } from './idp-realm-set.js';
 import { ReservedClientError, ServiceAccountKeyError, type SqlIdpClientStore } from './sql-idp-client-store.js';
@@ -111,6 +112,7 @@ export class IdpAdminEndpoint
     private static readonly PrincipalIdField = 'principalId';
     private static readonly ClientIdField = 'clientId';
     private static readonly JwkField = 'jwk';
+    private static readonly Es256 = 'ES256';
     private static readonly KidField = 'kid';
     private static readonly KeysField = 'keys';
     private static readonly EnabledField = 'enabled';
@@ -482,17 +484,29 @@ export class IdpAdminEndpoint
         return client !== undefined && client.IsServiceAccount;
     }
 
-    /** Parses a public JWK into a service-account key (private members, bad shapes and oversize keys are rejected). */
+    /**
+     * Parses a public JWK into a service-account key (private members, bad shapes and oversize keys are rejected), and
+     * keeps only a key the assertion verifier can use: alg ES256 on P-256, or RS256. Any other key could never sign an
+     * accepted assertion, so registering it is refused rather than stored unusable.
+     */
     private static ServiceKeyOf(jwk: unknown): ServiceAccountKey | undefined
     {
+        let key: ServiceAccountKey;
         try
         {
-            return ServiceAccountKey.Parse(jwk, IdpAdminEndpoint.JwkField);
+            key = ServiceAccountKey.Parse(jwk, IdpAdminEndpoint.JwkField);
         }
         catch
         {
             return undefined;
         }
+        const V = ClientAssertionVerifier;
+        const json = key.ToJson();
+        if (!V.AllowedAlgorithms.includes(json.alg) || (json.alg === IdpAdminEndpoint.Es256 && json.crv !== V.Es256Curve))
+        {
+            return undefined;
+        }
+        return key;
     }
 
     private async GetRoles(realmId: string): Promise<AdminResult>
