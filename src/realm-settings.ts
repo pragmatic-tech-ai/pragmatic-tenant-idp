@@ -88,7 +88,9 @@ export class UpstreamSourceSettings
         public readonly Label: string | undefined,
         public readonly HostedDomain: string | undefined,
         public readonly EntraTenantId: string | undefined,
-        public readonly CaBundleFile: string | undefined)
+        public readonly CaBundleFile: string | undefined,
+        /** Whether the realm delegates human sign-in straight to this source (the parent) instead of listing sources. */
+        public readonly Delegate: boolean)
     {
         Object.freeze(this);
     }
@@ -122,7 +124,7 @@ export class IdentityPlatformSourceSettings
  */
 export class RealmSettings
 {
-    private static readonly UpstreamKinds: readonly RealmSourceKind[] = [RealmSourceKind.Google, RealmSourceKind.Entra, RealmSourceKind.Oidc, RealmSourceKind.Pragmatic];
+    private static readonly UpstreamKinds: readonly RealmSourceKind[] = [RealmSourceKind.Google, RealmSourceKind.Entra, RealmSourceKind.Oidc, RealmSourceKind.Pragmatic, RealmSourceKind.Parent];
     private static readonly CoreForbidden = 'the core option is the container\'s, not a realm\'s';
     private static readonly MissingValue = 'missing setting ';
     private static readonly AccessBoundsMessage = ' must be between ' + O.MinAccessTokenLifetime + ' and ' + O.MaxAccessTokenLifetime;
@@ -221,7 +223,8 @@ export class RealmSettings
             reader.String(kind, O.Label),
             reader.String(kind, O.HostedDomain),
             reader.String(kind, O.TenantId),
-            reader.String(kind, O.CaBundleFile));
+            reader.String(kind, O.CaBundleFile),
+            reader.Boolean(kind, O.Delegate) ?? (kind === RealmSourceKind.Parent));
     }
 
     private static IdentityPlatformOf(reader: RealmSettingsReader): IdentityPlatformSourceSettings
@@ -290,6 +293,12 @@ class RealmSettingsReader
     {
         const value = this.configuration.Value(option, setting);
         return Array.isArray(value) && value.length > 0 ? [...value] : undefined;
+    }
+
+    public Boolean(option: string, setting: string): boolean | undefined
+    {
+        const value = this.configuration.Value(option, setting);
+        return typeof value === 'boolean' ? value : undefined;
     }
 
     public Secret(option: string, setting: string): string

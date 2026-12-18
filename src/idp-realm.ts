@@ -97,6 +97,17 @@ export class IdpRealm
         return [...this.upstreams.values()];
     }
 
+    /**
+     * The realm's federated parent when it delegates human sign-in to it: the `parent` upstream with its `delegate` flag
+     * set (the default for a parent). Undefined when the realm has no parent, or has one it only lists alongside the
+     * other sources (`delegate: false`); then the sign-in page is shown as usual, local accounts included.
+     */
+    public DelegatingParent(): UpstreamOidcSource | undefined
+    {
+        const parent = this.upstreams.get(RealmSourceKind.Parent);
+        return parent !== undefined && parent.Settings.Delegate ? parent : undefined;
+    }
+
     /** Creates the local account unless it exists (then only its display name follows). */
     public async SeedAccount(email: string, principalId: string, password: string, displayName: string): Promise<void>
     {
