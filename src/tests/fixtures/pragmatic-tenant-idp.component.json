@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "component": "pragmatic-tenant-idp",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "options": [
     {
       "name": "tokens",
@@ -224,6 +224,81 @@
           "required": false,
           "secret": false,
           "description": "A PEM CA bundle file trusted besides the public roots (a development central login)."
+        }
+      ]
+    },
+    {
+      "name": "parent",
+      "description": "Delegate human sign-in to the realm's federated parent (the org-level IdP, an OpenID Connect upstream).",
+      "settings": [
+        {
+          "name": "issuer",
+          "type": "url",
+          "required": true,
+          "secret": false,
+          "description": "The parent realm's issuer."
+        },
+        {
+          "name": "discoveryUrl",
+          "type": "url",
+          "required": false,
+          "secret": false,
+          "description": "The discovery document (default <issuer>/.well-known/openid-configuration)."
+        },
+        {
+          "name": "clientId",
+          "type": "string",
+          "required": true,
+          "secret": false,
+          "description": "The client id registered for this realm at the parent."
+        },
+        {
+          "name": "clientSecret",
+          "type": "string",
+          "required": true,
+          "secret": true,
+          "description": "The client secret."
+        },
+        {
+          "name": "scopes",
+          "type": "list",
+          "required": false,
+          "secret": false,
+          "default": [
+            "openid",
+            "email",
+            "profile"
+          ],
+          "description": "The scopes asked for."
+        },
+        {
+          "name": "groupsClaim",
+          "type": "string",
+          "required": false,
+          "secret": false,
+          "default": "groups",
+          "description": "The ID token claim listing the person's org groups (mapped to realm roles)."
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": false,
+          "secret": false,
+          "description": "The sign-in button's text when the realm lists the parent instead of delegating to it."
+        },
+        {
+          "name": "delegate",
+          "type": "boolean",
+          "required": false,
+          "secret": false,
+          "description": "Redirect human sign-in straight to the parent instead of listing sources (default true); local accounts still sign in."
+        },
+        {
+          "name": "caBundleFile",
+          "type": "string",
+          "required": false,
+          "secret": false,
+          "description": "A PEM CA bundle file trusted besides the public roots (a parent on a private CA)."
         }
       ]
     },

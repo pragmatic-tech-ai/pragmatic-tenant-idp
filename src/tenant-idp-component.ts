@@ -20,7 +20,7 @@ export class TenantIdpComponent
 {
     public static readonly Name = 'pragmatic-tenant-idp';
     /** The descriptor version: this application's package version (the release test pins it to package.json). */
-    public static readonly Version = '0.2.11';
+    public static readonly Version = '0.2.12';
 
     private static readonly Tokens: OptionDeclaration = {
         name: O.Tokens,
@@ -89,6 +89,22 @@ export class TenantIdpComponent
         ],
     };
 
+    private static readonly Parent: OptionDeclaration = {
+        name: RealmSourceKind.Parent,
+        description: 'Delegate human sign-in to the realm\'s federated parent (the org-level IdP, an OpenID Connect upstream).',
+        settings: [
+            { name: O.Issuer, type: SettingType.Url, required: true, description: 'The parent realm\'s issuer.' },
+            { name: O.DiscoveryUrl, type: SettingType.Url, description: 'The discovery document (default <issuer>/.well-known/openid-configuration).' },
+            { name: O.ClientId, type: SettingType.String, required: true, description: 'The client id registered for this realm at the parent.' },
+            { name: O.ClientSecret, type: SettingType.String, required: true, secret: true, description: 'The client secret.' },
+            { name: O.Scopes, type: SettingType.List, default: [...O.DefaultOidcScopes], description: 'The scopes asked for.' },
+            { name: O.GroupsClaim, type: SettingType.String, default: O.DefaultGroupsClaim, description: 'The ID token claim listing the person\'s org groups (mapped to realm roles).' },
+            { name: O.Label, type: SettingType.String, description: 'The sign-in button\'s text when the realm lists the parent instead of delegating to it.' },
+            { name: O.Delegate, type: SettingType.Boolean, description: 'Redirect human sign-in straight to the parent instead of listing sources (default true); local accounts still sign in.' },
+            { name: O.CaBundleFile, type: SettingType.String, description: 'A PEM CA bundle file trusted besides the public roots (a parent on a private CA).' },
+        ],
+    };
+
     private static readonly IdentityPlatform: OptionDeclaration = {
         name: RealmSourceKind.IdentityPlatform,
         description: 'Google Identity Platform accounts (the central realm): email and password with sign-up and a verified email, Google accounts.',
@@ -113,6 +129,7 @@ export class TenantIdpComponent
             TenantIdpComponent.Entra,
             TenantIdpComponent.Oidc,
             TenantIdpComponent.Pragmatic,
+            TenantIdpComponent.Parent,
             TenantIdpComponent.IdentityPlatform,
         ],
         roles: [],

@@ -7,6 +7,8 @@ export enum RealmSourceKind
     Entra = 'entra',
     Oidc = 'oidc',
     Pragmatic = 'pragmatic',
+    /** The realm's federated parent (the org-level IdP): a generic OIDC upstream the realm delegates human login to. */
+    Parent = 'parent',
     IdentityPlatform = 'identityPlatform',
 }
 
@@ -40,6 +42,8 @@ export class TenantIdpOptions
     public static readonly GroupsClaim = 'groupsClaim';
     public static readonly Label = 'label';
     public static readonly CaBundleFile = 'caBundleFile';
+    /** Whether the realm delegates human sign-in straight to this source (its parent) instead of listing sources. */
+    public static readonly Delegate = 'delegate';
 
     public static readonly ProjectId = 'projectId';
     public static readonly ApiKey = 'apiKey';

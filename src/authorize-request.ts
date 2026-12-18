@@ -1,4 +1,5 @@
 import type { IdpRealm } from './idp-realm.js';
+import { LocalSignInMarker } from './local-sign-in-marker.js';
 import { LoginNotice } from './login-notice.js';
 import type { OidcClient, SqlIdpClientStore } from './sql-idp-client-store.js';
 
@@ -77,7 +78,7 @@ export class AuthorizeRequest
     public static async Validate(realm: IdpRealm | undefined, clients: SqlIdpClientStore, presented: string): Promise<AuthorizeRequest | AuthorizeRefusal>
     {
         const A = AuthorizeRequest;
-        const query = LoginNotice.Strip(presented);
+        const query = LocalSignInMarker.Strip(LoginNotice.Strip(presented));
         if (realm === undefined)
         {
             return new AuthorizeRefusal(A.StatusNotFound, A.InvalidRequest, A.UnknownRealmDescription);

@@ -7,6 +7,7 @@ import type { IdpRealm } from './idp-realm.js';
 import type { IdpRealmSet } from './idp-realm-set.js';
 import { IdpSsoCookie } from './idp-sso-cookie.js';
 import { IdpBrokerBinding } from './idp-broker-binding.js';
+import { LocalSignInMarker } from './local-sign-in-marker.js';
 import { LoginNotice, LoginNoticeReason } from './login-notice.js';
 import { RealmIssuer } from '@pragmatic-tech-ai/pragmatic-identity';
 import { RealmSignIn } from './realm-sign-in.js';
@@ -134,6 +135,14 @@ export class SignInEndpoints
             return;
         }
         const notice = LoginNotice.FromQuery(query)?.Within(source => realm.Upstream(source) !== undefined);
+        // A realm that delegates to its parent sends the person straight there, unless a parent round trip just failed
+        // (show the notice) or the request asks for the local sign-in page (break-glass, a small client's accounts, e2e).
+        const parent = realm.DelegatingParent();
+        if (parent !== undefined && notice === undefined && !LocalSignInMarker.Requested(query))
+        {
+            await this.BeginUpstream(ctx, realm, parent, request);
+            return;
+        }
         this.WritePage(ctx, false, notice);
     }
 
@@ -267,6 +276,14 @@ export class SignInEndpoints
             ctx.WriteJson(S.StatusNotFound, { [S.ErrorField]: S.UnknownSource });
             return;
         }
+        await this.BeginUpstream(ctx, realm, source, request);
+    }
+
+    /** Begins an upstream source's round trip: redirects the browser to the source, carrying the realm's authorize
+     *  request in the flow state and binding the callback to this browser with the broker cookie. */
+    private async BeginUpstream(ctx: RequestContext, realm: IdpRealm, source: UpstreamOidcSource, request: AuthorizeRequest): Promise<void>
+    {
+        const S = SignInEndpoints;
         const binding = IdpBrokerBinding.Begin(request.Query);
         const location = await source.Begin(binding.ReturnPath);
         ctx.Response.setHeader(S.SetCookieHeader, IdpBrokerBinding.Cookie(realm.Id, binding.Value, this.secureCookie));
@@ -403,6 +420,7 @@ export class LoginConfig
     private static readonly HostedDomainField = 'hostedDomain';
     private static readonly IdentityPlatformField = 'identityPlatform';
     private static readonly SignUpField = 'signUp';
+    private static readonly DelegateField = 'delegate';
 
     public constructor(private readonly realm: IdpRealm)
     {
@@ -426,6 +444,9 @@ export class LoginConfig
             })),
             [L.IdentityPlatformField]: realm.IdentityPlatform === undefined ? L.NoPage : realm.IdentityPlatform.PageConfig().ToJson(),
             [L.SignUpField]: realm.Settings.OffersSignUp,
+            // The realm delegates human sign-in to its parent (the page was reached by the local marker); local
+            // accounts still sign in here. False lists every source for the person to pick, as before.
+            [L.DelegateField]: realm.DelegatingParent() !== undefined,
         };
     }
 }

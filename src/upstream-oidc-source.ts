@@ -139,6 +139,7 @@ export class UpstreamOidcSource
         [RealmSourceKind.Entra, 'Microsoft'],
         [RealmSourceKind.Oidc, 'Single sign-on'],
         [RealmSourceKind.Pragmatic, 'Pragmatic'],
+        [RealmSourceKind.Parent, 'Organization'],
     ]);
     private static readonly WellKnownSuffix = '/.well-known/openid-configuration';
     private static readonly NoLabel = '';
@@ -292,6 +293,9 @@ export class UpstreamOidcSource
                 return new MicrosoftEntraProfile();
             case RealmSourceKind.Pragmatic:
                 return new PragmaticIdentityProfile();
+            // The parent (the org-level IdP) is a generic OIDC upstream: its issuer and groups claim are configured
+            // per org, so it goes through the generic profile rather than the central-login-preset Pragmatic one.
+            case RealmSourceKind.Parent:
             default:
             {
                 const issuer = RealmIssuer.Trim(settings.Issuer ?? U.NoLabel);
