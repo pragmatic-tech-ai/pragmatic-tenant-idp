@@ -1,8 +1,11 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ConfigurationValidator, type ComponentDescriptor } from '@pragmatic-tech-ai/pragmatic-component';
-import { AppliedConfigurationCodec, ConfigurationRuntimeReader, ConfigurationStartError, ConfigurationStartReason, DeclaredSourceSecrets, type ResolvedConfiguration, RuntimeConfiguration, type ISecretSelection, type SecretStoreDirectory, type SecretValue } from '@pragmatic-tech-ai/pragmatic-configuration';
+import { AppliedConfigurationCodec, ConfigurationRuntimeReader, ConfigurationStartError, ConfigurationStartReason, DeclaredSourceSecrets, RuntimeConfiguration, type ISecretSelection, type SecretStoreDirectory, type SecretValue } from '@pragmatic-tech-ai/pragmatic-configuration';
 import { TenantIdpComponent } from './tenant-idp-component.js';
+
+/** A configuration the validator accepted (what `RuntimeConfiguration` is built from); its type is not exported by name. */
+type ValidatedConfiguration = NonNullable<ReturnType<ConfigurationValidator['Validate']>['Configuration']>;
 
 /** The secrets home a realm's references resolve through (its `realm` and `file` stores). */
 export interface IRealmSecretsHome
@@ -170,7 +173,7 @@ export class RealmConfigurationReader
 
     /** Resolves a validated configuration's secret references through the realm's secrets home and builds its runtime
      *  configuration (the realm-option secrets only; a `core` setting is the start step's, resolved once by one reader). */
-    private async BuildConfiguration(realm: string, validated: ResolvedConfiguration): Promise<RuntimeConfiguration>
+    private async BuildConfiguration(realm: string, validated: ValidatedConfiguration): Promise<RuntimeConfiguration>
     {
         const R = RealmConfigurationReader;
         const directory = await this.secrets.DirectoryFor(realm);
