@@ -4,6 +4,9 @@ import { ConfigurationValidator, type ComponentDescriptor } from '@pragmatic-tec
 import { AppliedConfigurationCodec, ConfigurationRuntimeReader, ConfigurationStartError, ConfigurationStartReason, DeclaredSourceSecrets, RuntimeConfiguration, type ISecretSelection, type SecretStoreDirectory, type SecretValue } from '@pragmatic-tech-ai/pragmatic-configuration';
 import { TenantIdpComponent } from './tenant-idp-component.js';
 
+/** A configuration the validator accepted (what `RuntimeConfiguration` is built from); its type is not exported by name. */
+type ValidatedConfiguration = NonNullable<ReturnType<ConfigurationValidator['Validate']>['Configuration']>;
+
 /** The secrets home a realm's references resolve through (its `realm` and `file` stores). */
 export interface IRealmSecretsHome
 {
@@ -71,6 +74,7 @@ export class RealmConfigurationReader
     private static readonly MalformedBootstrap = 'the bootstrap realm file must be { realm, displayName?, configuration }: ';
     private static readonly InvalidBootstrap = 'the bootstrap realm configuration does not validate: ';
     private static readonly UnreadableBootstrap = 'cannot read the bootstrap realm file ';
+    private static readonly InvalidDocument = 'the realm configuration document does not validate: ';
 
     private readonly selection = new RealmOptionSecrets();
 
@@ -147,16 +151,40 @@ export class RealmConfigurationReader
         {
             throw new ConfigurationStartError(ConfigurationStartReason.Invalid, R.InvalidBootstrap + validation.Errors.map(error => error.toString()).join(R.ErrorSeparator));
         }
+        const configuration = await this.BuildConfiguration(realm, validation.Configuration);
+        return new RealmConfiguration(realm, displayName === R.NoRealm ? undefined : displayName, configuration);
+    }
+
+    /**
+     * A realm configuration from an in-memory options document (the admin API's runtime source configuration), validated
+     * against this container's descriptor and with its secret references resolved through the realm's secrets home, like
+     * the bootstrap file. A document that does not validate fails closed (ConfigurationStartError, reason Invalid).
+     */
+    public async ReadDocument(realm: string, displayName: string | undefined, document: unknown): Promise<RealmConfiguration>
+    {
+        const R = RealmConfigurationReader;
+        const validation = new ConfigurationValidator(this.descriptor).Validate(document);
+        if (validation.Configuration === undefined)
+        {
+            throw new ConfigurationStartError(ConfigurationStartReason.Invalid, R.InvalidDocument + validation.Errors.map(error => error.toString()).join(R.ErrorSeparator));
+        }
+        return new RealmConfiguration(realm, displayName, await this.BuildConfiguration(realm, validation.Configuration));
+    }
+
+    /** Resolves a validated configuration's secret references through the realm's secrets home and builds its runtime
+     *  configuration (the realm-option secrets only; a `core` setting is the start step's, resolved once by one reader). */
+    private async BuildConfiguration(realm: string, validated: ValidatedConfiguration): Promise<RuntimeConfiguration>
+    {
+        const R = RealmConfigurationReader;
         const directory = await this.secrets.DirectoryFor(realm);
         const secrets = new Map<string, SecretValue>();
-        for (const secret of validation.Configuration.SecretReferences())
+        for (const secret of validated.SecretReferences())
         {
             if (!this.selection.Resolves(secret.Option, secret.Setting)) continue;
             const where = secret.Option + R.WhereSeparator + secret.Setting;
             secrets.set(RuntimeConfiguration.SecretKey(secret.Option, secret.Setting), await directory.Resolve(secret.Reference, where));
         }
-        const configuration = new RuntimeConfiguration(R.BootstrapVersion, this.descriptor.Version, this.descriptor.ContentDigest(), validation.Configuration, secrets);
-        return new RealmConfiguration(realm, displayName === R.NoRealm ? undefined : displayName, configuration);
+        return new RuntimeConfiguration(R.BootstrapVersion, this.descriptor.Version, this.descriptor.ContentDigest(), validated, secrets);
     }
 
     /** The realms of `configurations`, refusing one named twice. */

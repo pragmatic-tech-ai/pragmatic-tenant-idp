@@ -14,7 +14,7 @@ import type { IdpSourceClients } from '../idp-realm.js';
 import { IdpSigningKey } from '../idp-signing-key.js';
 import { IdpTlsIdentity } from '../idp-tls-identity.js';
 import { RealmIssuer } from '@pragmatic-tech-ai/pragmatic-identity';
-import type { RealmConfiguration } from '../realm-configuration-reader.js';
+import type { IRealmSecretsHome, RealmConfiguration } from '../realm-configuration-reader.js';
 import { TenantIdpDatabase } from '../tenant-idp-database.js';
 import type { IRealmSecretsHomeStores } from '../realm-secrets-import.js';
 import { TenantIdpService } from '../tenant-idp-service.js';
@@ -106,7 +106,7 @@ export interface TenantIdpTestHostOptions
     Session?: ISqlSession;
     MasterKey?: Buffer;
     /** Where the admin API writes realm secrets; default the service's own sealed store. */
-    SecretsHome?: IRealmSecretsHomeStores;
+    SecretsHome?: IRealmSecretsHome & IRealmSecretsHomeStores;
     /**
      * Serve an internal origin too: `https://localhost:<second port>`, a loopback port forwarded to the service (TLS passes
      * through untouched). The development certificate names `localhost` only (pragmatic-shared 0.18.14 on, never an IP), so

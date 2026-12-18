@@ -42,6 +42,22 @@ export class IdpRealmCatalogueMigrations extends SqlMigrationModule
     }
 }
 
+/** The runtime-authored configuration documents of realms (sources set through the admin API, no restart): one document
+ *  per realm, the same options object a configuration file carries, so a restart rebuilds each realm's sources. */
+export class IdpRealmConfigurationMigrations extends SqlMigrationModule
+{
+    private static readonly V1 = new SqlMigration(1, [
+        'CREATE TABLE tenant_idp_realm_configurations (realm_id text PRIMARY KEY, document jsonb NOT NULL, updated_at timestamptz NOT NULL)',
+    ]);
+
+    public readonly Name = 'tenant_idp.realm_configurations';
+
+    public Migrations(): readonly SqlMigration[]
+    {
+        return [IdpRealmConfigurationMigrations.V1];
+    }
+}
+
 export class IdpAccountProfileMigrations extends SqlMigrationModule
 {
     private static readonly V1 = new SqlMigration(1, [
