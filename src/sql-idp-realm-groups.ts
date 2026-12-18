@@ -16,6 +16,7 @@ export class SqlIdpRealmGroups
     private static readonly DeleteGroupSql = 'DELETE FROM tenant_idp_groups WHERE realm_id = $1 AND group_path = $2';
     private static readonly DeleteMembersOfGroupSql = 'DELETE FROM tenant_idp_group_members WHERE realm_id = $1 AND group_path = $2';
     private static readonly AddMemberSql = 'INSERT INTO tenant_idp_group_members (realm_id, group_path, account_id, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT (realm_id, group_path, account_id) DO NOTHING';
+    private static readonly IsMemberSql = 'SELECT 1 FROM tenant_idp_group_members WHERE realm_id = $1 AND group_path = $2 AND account_id = $3';
     private static readonly RemoveMemberSql = 'DELETE FROM tenant_idp_group_members WHERE realm_id = $1 AND group_path = $2 AND account_id = $3';
     private static readonly MembersSql = 'SELECT account_id FROM tenant_idp_group_members WHERE realm_id = $1 AND group_path = $2 ORDER BY account_id';
     private static readonly GroupsOfSql = 'SELECT group_path FROM tenant_idp_group_members WHERE realm_id = $1 AND account_id = $2 ORDER BY group_path';
@@ -32,10 +33,16 @@ export class SqlIdpRealmGroups
         return new SqlIdpRealmGroups(session);
     }
 
-    /** Creates the group unless it exists; true when it was newly created. Idempotent. */
+    /** Creates the group unless it exists; true when it was newly created. Idempotent. (Checks first rather than reading the
+     *  affected-row count of an ON CONFLICT insert, which some SQL back ends — pg-mem in tests — do not report reliably.) */
     public async EnsureGroup(realmId: string, group: string, at: Date): Promise<boolean>
     {
-        return (await this.session.Execute(SqlIdpRealmGroups.EnsureSql, [realmId, group, at])) > 0;
+        if (await this.HasGroup(realmId, group))
+        {
+            return false;
+        }
+        await this.session.Execute(SqlIdpRealmGroups.EnsureSql, [realmId, group, at]);
+        return true;
     }
 
     /** Whether the realm has this group. */
@@ -57,10 +64,16 @@ export class SqlIdpRealmGroups
         return (await this.session.Execute(SqlIdpRealmGroups.DeleteGroupSql, [realmId, group])) > 0;
     }
 
-    /** Adds the account to the group; true when it was newly added. ON CONFLICT keeps the add idempotent. */
+    /** Adds the account to the group; true when it was newly added. Checks first (see EnsureGroup) rather than relying on
+     *  the ON CONFLICT insert's affected-row count; the ON CONFLICT clause still guards against a concurrent add. */
     public async AddMember(realmId: string, group: string, accountId: string, at: Date): Promise<boolean>
     {
-        return (await this.session.Execute(SqlIdpRealmGroups.AddMemberSql, [realmId, group, accountId, at])) > 0;
+        if ((await this.session.Query(SqlIdpRealmGroups.IsMemberSql, [realmId, group, accountId])).length > 0)
+        {
+            return false;
+        }
+        await this.session.Execute(SqlIdpRealmGroups.AddMemberSql, [realmId, group, accountId, at]);
+        return true;
     }
 
     /** Removes the account from the group; true when it was a member. */

@@ -64,11 +64,12 @@ describe('realm local groups (federated-parent IdP)', () =>
 
     it('deletes a group and its members', async () =>
     {
+        const member = 'p-temp-1';
         await host.Admin('POST', Realm + '/groups', { group: '/temp' });
-        await host.Admin('POST', Realm + '/group-members', { group: '/temp', principalId: Account });
+        await host.Admin('POST', Realm + '/group-members', { group: '/temp', principalId: member });
         const removed = await host.Admin('DELETE', Realm + '/groups', { group: '/temp' });
         assert.equal((removed.Json() as { removed: boolean }).removed, true);
-        assert.deepEqual(await groups.GroupsOf(Realm, Account), [], 'a deleted group leaves no membership rows');
+        assert.deepEqual(await groups.GroupsOf(Realm, member), [], 'a deleted group leaves no membership rows');
         const again = await host.Admin('DELETE', Realm + '/groups', { group: '/temp' });
         assert.equal(again.Status, 200, 'deleting an absent group is a no-op');
         assert.equal((again.Json() as { removed: boolean }).removed, false);
