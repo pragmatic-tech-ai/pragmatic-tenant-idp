@@ -146,7 +146,10 @@ export class IdpRealm
                 return undefined;
             }
             const name = await this.stores.Profiles.Name(this.Id, account.PrincipalId) ?? IdpRealm.NoName;
-            return new RealmSignIn(account.PrincipalId, RealmSourceKind.Local, account.PrincipalId, [], account.Email, name, undefined, startedAt);
+            // A local account carries its realm-group memberships: the realm emits them in the `groups` claim, so a
+            // custom/local parent realm's operator group reaches a tenant realm that federates up to it (federated-parent IdP).
+            const groups = await this.stores.Groups.GroupsOf(this.Id, account.PrincipalId);
+            return new RealmSignIn(account.PrincipalId, RealmSourceKind.Local, account.PrincipalId, groups, account.Email, name, undefined, startedAt);
         }
         finally
         {
@@ -214,5 +217,47 @@ export class IdpRealm
     public async IsActive(accountId: string): Promise<boolean>
     {
         return (await this.Profile(accountId))?.Active === true;
+    }
+
+    /** Creates the realm's local group unless it exists; true when newly created. Idempotent (federated-parent IdP). */
+    public async EnsureGroup(group: string): Promise<boolean>
+    {
+        return this.stores.Groups.EnsureGroup(this.Id, group, this.now());
+    }
+
+    /** Removes the realm's local group and its members; true when the group existed. */
+    public async DeleteGroup(group: string): Promise<boolean>
+    {
+        return this.stores.Groups.DeleteGroup(this.Id, group);
+    }
+
+    /** The realm's local group paths, ordered. */
+    public async ListGroups(): Promise<string[]>
+    {
+        return this.stores.Groups.ListGroups(this.Id);
+    }
+
+    /** Whether the realm has this local group. */
+    public async HasGroup(group: string): Promise<boolean>
+    {
+        return this.stores.Groups.HasGroup(this.Id, group);
+    }
+
+    /** Adds a realm account to a local group; true when newly added. The caller checks the group exists first. */
+    public async AddGroupMember(group: string, accountId: string): Promise<boolean>
+    {
+        return this.stores.Groups.AddMember(this.Id, group, accountId, this.now());
+    }
+
+    /** Removes a realm account from a local group; true when it was a member. */
+    public async RemoveGroupMember(group: string, accountId: string): Promise<boolean>
+    {
+        return this.stores.Groups.RemoveMember(this.Id, group, accountId);
+    }
+
+    /** The account ids in a local group, ordered. */
+    public async GroupMembers(group: string): Promise<string[]>
+    {
+        return this.stores.Groups.Members(this.Id, group);
     }
 }

@@ -45,7 +45,8 @@ export class IdpAdminStores
  * The authenticated provisioning API of the realm sign-in service, under `/_admin/realms/<realm>`: ensure a realm, seed
  * an account, reset its password (ends its SSO sessions and refresh tokens), register and remove clients (never a
  * seeded one: `SeededClients`), the role mappings (the assignable roles, list, add, remove; used by the tenant admin
- * console), the applications whose roles the realm offers (a component descriptor each), and the realm's secrets (the
+ * console), the realm's local groups and their member accounts (federated-parent IdP: a parent realm's operator group),
+ * the applications whose roles the realm offers (a component descriptor each), and the realm's secrets (the
  * `realm` store a configuration's secret references name). The bearer token is verified before any routing or body
  * inspection; nothing is logged and no password, client secret, realm secret or admin token ever appears in a result.
  */
@@ -71,6 +72,8 @@ export class IdpAdminEndpoint
     private static readonly ApplicationsSegment = 'applications';
     private static readonly SecretsSegment = 'secrets';
     private static readonly SourcesSegment = 'sources';
+    private static readonly GroupsSegment = 'groups';
+    private static readonly GroupMembersSegment = 'group-members';
     private static readonly GetMethod = 'GET';
     private static readonly PutMethod = 'PUT';
     private static readonly PostMethod = 'POST';
@@ -96,6 +99,7 @@ export class IdpAdminEndpoint
     private static readonly NotFoundCode = 'not_found';
     private static readonly UnknownRealmCode = 'unknown_realm';
     private static readonly UnknownAccountCode = 'unknown_account';
+    private static readonly UnknownGroupCode = 'unknown_group';
     private static readonly InvalidDescriptorCode = 'invalid_descriptor';
     private static readonly ServiceUnavailableStatus = 503;
     private static readonly SecretsHomeUnavailableCode = 'secrets_home_unavailable';
@@ -113,6 +117,10 @@ export class IdpAdminEndpoint
     private static readonly IssuerField = 'issuer';
     private static readonly SourcesField = 'sources';
     private static readonly PrincipalIdField = 'principalId';
+    private static readonly GroupField = 'group';
+    /** A group path: a leading `/`, then `/`-separated segments of letters, digits, `.`, `_`, `-` (e.g. `/operators`). */
+    private static readonly GroupPath = /^\/[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+    private static readonly MaxGroupChars = 256;
     private static readonly ClientIdField = 'clientId';
     private static readonly JwkField = 'jwk';
     private static readonly Es256 = 'ES256';
@@ -230,6 +238,11 @@ export class IdpAdminEndpoint
                 case A.MappingsSegment + A.GetMethod: return await this.GetMappings(realmId);
                 case A.MappingsSegment + A.PostMethod: return await this.AddMapping(realmId, body);
                 case A.MappingsSegment + A.DeleteMethod: return await this.RemoveMapping(realmId, body);
+                case A.GroupsSegment + A.GetMethod: return await this.GetGroups(realmId);
+                case A.GroupsSegment + A.PostMethod: return await this.AddGroup(realmId, body);
+                case A.GroupsSegment + A.DeleteMethod: return await this.RemoveGroup(realmId, body);
+                case A.GroupMembersSegment + A.PostMethod: return await this.AddGroupMember(realmId, body);
+                case A.GroupMembersSegment + A.DeleteMethod: return await this.RemoveGroupMember(realmId, body);
                 default: return A.NotFound();
             }
         }
@@ -567,6 +580,75 @@ export class IdpAdminEndpoint
         return new AdminResult(IdpAdminEndpoint.OkStatus, { [IdpAdminEndpoint.RemovedField]: await this.stores.Roles.Remove(realmId, mapping) });
     }
 
+    /** The realm's local groups (federated-parent IdP): one `{ group }` each, ordered by path. */
+    private async GetGroups(realmId: string): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const groups = await this.stores.Realms.For(realmId)!.ListGroups();
+        return new AdminResult(A.OkStatus, groups.map(group => ({ [A.GroupField]: group })));
+    }
+
+    /** Creates a realm local group; idempotent. `added` is true when the group was newly created. */
+    private async AddGroup(realmId: string, body: unknown): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const group = A.GroupOf(body);
+        if (group === undefined)
+        {
+            return A.InvalidBody();
+        }
+        const added = await this.stores.Realms.For(realmId)!.EnsureGroup(group);
+        return new AdminResult(A.OkStatus, { [A.GroupField]: group, [A.AddedField]: added });
+    }
+
+    /** Removes a realm local group and its members; idempotent. `removed` is true when the group existed. */
+    private async RemoveGroup(realmId: string, body: unknown): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const group = A.GroupOf(body);
+        if (group === undefined)
+        {
+            return A.InvalidBody();
+        }
+        const removed = await this.stores.Realms.For(realmId)!.DeleteGroup(group);
+        return new AdminResult(A.OkStatus, { [A.GroupField]: group, [A.RemovedField]: removed });
+    }
+
+    /** Adds a realm account to a local group (404 `unknown_group` when the group does not exist); `added` is true when it was newly a member. */
+    private async AddGroupMember(realmId: string, body: unknown): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const fields = A.AsRecord(body);
+        const group = A.GroupOf(body);
+        const principalId = A.NonEmptyString(fields?.[A.PrincipalIdField]);
+        if (group === undefined || principalId === undefined)
+        {
+            return A.InvalidBody();
+        }
+        const realm = this.stores.Realms.For(realmId)!;
+        if (!(await realm.HasGroup(group)))
+        {
+            return A.Fail(A.NotFoundStatus, A.UnknownGroupCode);
+        }
+        const added = await realm.AddGroupMember(group, principalId);
+        return new AdminResult(A.OkStatus, { [A.GroupField]: group, [A.PrincipalIdField]: principalId, [A.AddedField]: added });
+    }
+
+    /** Removes a realm account from a local group; idempotent. `removed` is true when it was a member. */
+    private async RemoveGroupMember(realmId: string, body: unknown): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const fields = A.AsRecord(body);
+        const group = A.GroupOf(body);
+        const principalId = A.NonEmptyString(fields?.[A.PrincipalIdField]);
+        if (group === undefined || principalId === undefined)
+        {
+            return A.InvalidBody();
+        }
+        const removed = await this.stores.Realms.For(realmId)!.RemoveGroupMember(group, principalId);
+        return new AdminResult(A.OkStatus, { [A.GroupField]: group, [A.PrincipalIdField]: principalId, [A.RemovedField]: removed });
+    }
+
     /** Declares an application of the realm from its component descriptor (the name in the path must be its name). */
     private async PutApplication(realmId: string, name: string, body: unknown): Promise<AdminResult>
     {
@@ -703,6 +785,14 @@ export class IdpAdminEndpoint
             [A.RoleField]: mapping.Role.ToString(),
             [A.MemberField]: { [A.KindField]: mapping.Member.Kind, [A.SourceField]: mapping.Member.Source, [A.ValueField]: mapping.Member.Value },
         };
+    }
+
+    /** The `group` field of a body as a validated group path, or undefined when absent, too long, or malformed. */
+    private static GroupOf(body: unknown): string | undefined
+    {
+        const A = IdpAdminEndpoint;
+        const value = A.NonEmptyString(A.AsRecord(body)?.[A.GroupField]);
+        return value !== undefined && value.length <= A.MaxGroupChars && A.GroupPath.test(value) ? value : undefined;
     }
 
     private static Digest(value: string): Buffer

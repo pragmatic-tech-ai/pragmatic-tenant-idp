@@ -158,6 +158,25 @@ export class AssertionJtiMigrations extends SqlMigrationModule
     }
 }
 
+/** A realm's local groups and their member accounts (federated-parent IdP): a group is an opaque path string
+ *  (`/operators`), membership is by realm account id (a local account's principal id), and a member's group paths are
+ *  emitted in the realm's `groups` claim. Members are deleted with their group (no orphan rows). */
+export class IdpRealmGroupMigrations extends SqlMigrationModule
+{
+    private static readonly V1 = new SqlMigration(1, [
+        'CREATE TABLE tenant_idp_groups (realm_id text NOT NULL, group_path text NOT NULL, created_at timestamptz NOT NULL, PRIMARY KEY (realm_id, group_path))',
+        'CREATE TABLE tenant_idp_group_members (realm_id text NOT NULL, group_path text NOT NULL, account_id text NOT NULL, created_at timestamptz NOT NULL, PRIMARY KEY (realm_id, group_path, account_id))',
+        'CREATE INDEX tenant_idp_group_members_account ON tenant_idp_group_members (realm_id, account_id)',
+    ]);
+
+    public readonly Name = 'tenant_idp.groups';
+
+    public Migrations(): readonly SqlMigration[]
+    {
+        return [IdpRealmGroupMigrations.V1];
+    }
+}
+
 /** Realms whose configuration secrets moved from the service's own sealed store into the realm secrets home (2.5). */
 export class IdpRealmSecretsImportMigrations extends SqlMigrationModule
 {

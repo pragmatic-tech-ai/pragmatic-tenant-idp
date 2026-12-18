@@ -99,6 +99,17 @@ describe('end to end: a relying party signs in through the realm sign-in service
         assert.equal(await rp.Refresh(client, refreshed!.RefreshToken!, F.PrincipalId), null, 'logout ended the refresh tokens of the session');
     });
 
+    it('local account: its realm-group memberships are emitted in the groups claim (federated-parent IdP)', async () =>
+    {
+        assert.equal((await host.Admin('POST', F.Tenant + '/groups', { group: '/operators' })).Status, 200);
+        assert.equal((await host.Admin('POST', F.Tenant + '/group-members', { group: '/operators', principalId: F.PrincipalId })).Status, 200);
+        const client = ClientOf(F.Tenant);
+        const begun = await rp.Begin(client);
+        const signedIn = await browser.SignIn(begun.Url, { method: 'password', email: F.Email, password: F.Password });
+        const outcome = await rp.CompleteWithTokens(client, signedIn.Code, signedIn.State);
+        assert.deepEqual(outcome.Result.Claims.Values('groups'), ['/operators'], 'the signed-in account carries its group in the id token');
+    });
+
     it('Identity Platform account (fake): signs up, verifies, signs in, gets its application role, refreshes, logs out', async () =>
     {
         const client = ClientOf(F.Central);
