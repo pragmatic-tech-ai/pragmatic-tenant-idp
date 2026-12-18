@@ -6,7 +6,9 @@ import { RoleMappingError, type RoleMappingService } from '@pragmatic-tech-ai/pr
 import { ServiceAccountKey } from '@pragmatic-tech-ai/pragmatic-hive-protocol';
 import { ClientAssertionVerifier } from './clients/client-assertion-verifier.js';
 import { SeededClients } from './clients/seeded-clients.js';
-import { ReservedRealmError, type IdpRealmSet } from './idp-realm-set.js';
+import { FileConfiguredRealmError, ReservedRealmError, type IdpRealmSet } from './idp-realm-set.js';
+import { RealmSourceKinds } from './realm-source-configurator.js';
+import { RealmSettingsError } from './realm-settings.js';
 import { ReservedClientError, ServiceAccountKeyError, type SqlIdpClientStore } from './sql-idp-client-store.js';
 import type { SqlRefreshTokenStore } from './sql-refresh-token-store.js';
 import type { SqlSsoSessionStore } from './sql-sso-session-store.js';
@@ -68,6 +70,7 @@ export class IdpAdminEndpoint
     private static readonly MappingsSegment = 'role-mappings';
     private static readonly ApplicationsSegment = 'applications';
     private static readonly SecretsSegment = 'secrets';
+    private static readonly SourcesSegment = 'sources';
     private static readonly GetMethod = 'GET';
     private static readonly PutMethod = 'PUT';
     private static readonly PostMethod = 'POST';
@@ -120,6 +123,8 @@ export class IdpAdminEndpoint
     private static readonly ServiceClientId = /^[a-z][a-z0-9-]{2,62}$/;
     private static readonly ClientExistsCode = 'client_exists';
     private static readonly KeyRefusedCode = 'key_refused';
+    private static readonly InvalidSourceCode = 'invalid_source';
+    private static readonly FileConfiguredCode = 'realm_file_configured';
     private static readonly DisplayNameField = 'displayName';
     private static readonly EmailField = 'email';
     private static readonly PasswordField = 'password';
@@ -180,6 +185,24 @@ export class IdpAdminEndpoint
             {
                 return A.Fail(A.ConflictStatus, A.ReservedClientCode);
             }
+            if (err instanceof FileConfiguredRealmError)
+            {
+                return A.Fail(A.ConflictStatus, A.FileConfiguredCode);
+            }
+            if (err instanceof RealmSettingsError)
+            {
+                return A.Fail(A.BadRequestStatus, A.InvalidSourceCode);
+            }
+            if (err instanceof ConfigurationStartError)
+            {
+                return err.Reason === ConfigurationStartReason.SecretsHomeUnavailable
+                    ? A.Fail(A.ServiceUnavailableStatus, A.SecretsHomeUnavailableCode)
+                    : A.Fail(A.BadRequestStatus, A.InvalidSourceCode);
+            }
+            if (err instanceof SecretsHomeUnavailableError)
+            {
+                return A.Fail(A.ServiceUnavailableStatus, A.SecretsHomeUnavailableCode);
+            }
             throw err;
         }
     }
@@ -220,6 +243,8 @@ export class IdpAdminEndpoint
                 case A.ApplicationsSegment + A.DeleteMethod: return await this.DeleteApplication(realmId, item);
                 case A.SecretsSegment + A.PutMethod: return await this.PutSecret(realmId, item, body);
                 case A.SecretsSegment + A.DeleteMethod: return await this.DeleteSecret(realmId, item);
+                case A.SourcesSegment + A.PutMethod: return await this.PutSource(realmId, item, body);
+                case A.SourcesSegment + A.DeleteMethod: return await this.DeleteSource(realmId, item);
                 default: return A.NotFound();
             }
         }
@@ -590,6 +615,38 @@ export class IdpAdminEndpoint
             return A.InvalidBody();
         }
         return A.OnHome(async () => (await this.stores.Secrets.RealmStore(realmId)).Delete(name), name);
+    }
+
+    /**
+     * Sets a realm's identity source live (no restart): the body is that source's settings (a `secret:realm/<name>`
+     * reference for each secret, the value set with `PUT secrets/<name>`). The realm reopens on the new settings and the
+     * result lists its sources. A source kind the service does not have, or a non-object body, is `invalid_body`; a
+     * configuration that does not validate is `invalid_source`; a realm configured by a file is `realm_file_configured`.
+     */
+    private async PutSource(realmId: string, kind: string, body: unknown): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const sourceKind = RealmSourceKinds.Of(kind);
+        const settings = A.AsRecord(body);
+        if (sourceKind === undefined || settings === undefined)
+        {
+            return A.InvalidBody();
+        }
+        const realm = await this.stores.Realms.ConfigureSource(realmId, sourceKind, settings);
+        return new AdminResult(A.OkStatus, { [A.RealmIdField]: realm.Id, [A.SourcesField]: [...realm.Settings.SourceIds()] });
+    }
+
+    /** Removes a realm's identity source live; idempotent (a source the realm does not have simply stays absent). */
+    private async DeleteSource(realmId: string, kind: string): Promise<AdminResult>
+    {
+        const A = IdpAdminEndpoint;
+        const sourceKind = RealmSourceKinds.Of(kind);
+        if (sourceKind === undefined)
+        {
+            return A.InvalidBody();
+        }
+        const realm = await this.stores.Realms.RemoveSource(realmId, sourceKind);
+        return new AdminResult(A.OkStatus, { [A.RealmIdField]: realm.Id, [A.SourcesField]: [...realm.Settings.SourceIds()] });
     }
 
     private static async OnHome(work: () => Promise<void>, name: string): Promise<AdminResult>

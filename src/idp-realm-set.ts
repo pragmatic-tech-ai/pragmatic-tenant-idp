@@ -1,7 +1,9 @@
 import type { IdpRealm } from './idp-realm.js';
 import type { RealmConfiguration } from './realm-configuration-reader.js';
+import type { RealmSourceConfigurator } from './realm-source-configurator.js';
 import { RealmSettings } from './realm-settings.js';
 import type { SqlIdpRealmCatalogue } from './sql-idp-realm-catalogue.js';
+import type { RealmSourceKind } from './tenant-idp-options.js';
 
 /** Thrown when a realm id is reserved or malformed. */
 export class ReservedRealmError extends Error
@@ -14,6 +16,19 @@ export class ReservedRealmError extends Error
     {
         super(ReservedRealmError.MessagePrefix + JSON.stringify(key.slice(0, ReservedRealmError.MaxKeyChars)));
         this.name = ReservedRealmError.ErrorName;
+    }
+}
+
+/** Thrown when a realm's sources come from a configuration file (the platform's), so the runtime API must not change them. */
+export class FileConfiguredRealmError extends Error
+{
+    private static readonly MessagePrefix = 'the realm is configured by a file and its sources cannot be changed at runtime: ';
+    private static readonly ErrorName = 'FileConfiguredRealmError';
+
+    public constructor(realmId: string)
+    {
+        super(FileConfiguredRealmError.MessagePrefix + realmId);
+        this.name = FileConfiguredRealmError.ErrorName;
     }
 }
 
@@ -39,15 +54,16 @@ export class IdpRealmSet
     private constructor(
         private readonly opener: IRealmOpener,
         private readonly catalogue: SqlIdpRealmCatalogue,
-        private readonly configured: ReadonlyMap<string, RealmConfiguration>)
+        private readonly configured: ReadonlyMap<string, RealmConfiguration>,
+        private readonly runtime: RealmSourceConfigurator)
     {
     }
 
     /** Every catalogued and configured realm, opened. A configured realm is recorded in the catalogue. */
-    public static async Open(opener: IRealmOpener, catalogue: SqlIdpRealmCatalogue, configurations: readonly RealmConfiguration[]): Promise<IdpRealmSet>
+    public static async Open(opener: IRealmOpener, catalogue: SqlIdpRealmCatalogue, configurations: readonly RealmConfiguration[], runtime: RealmSourceConfigurator): Promise<IdpRealmSet>
     {
         const configured = new Map(configurations.map(configuration => [configuration.RealmId, configuration]));
-        const set = new IdpRealmSet(opener, catalogue, configured);
+        const set = new IdpRealmSet(opener, catalogue, configured, runtime);
         const names = new Map<string, string>();
         for (const entry of await catalogue.Entries())
         {
@@ -68,7 +84,7 @@ export class IdpRealmSet
         }
         for (const [realmId, displayName] of names)
         {
-            set.realms.set(realmId, await opener.Open(set.SettingsOf(realmId, displayName)));
+            set.realms.set(realmId, await opener.Open(await set.SettingsOf(realmId, displayName)));
         }
         return set;
     }
@@ -120,16 +136,50 @@ export class IdpRealmSet
     private async Create(realmId: string, displayName: string): Promise<IdpRealm>
     {
         await this.catalogue.Record(realmId, displayName);
-        const realm = await this.opener.Open(this.SettingsOf(realmId, displayName));
+        const realm = await this.opener.Open(await this.SettingsOf(realmId, displayName));
         this.realms.set(realmId, realm);
         return realm;
     }
 
-    private SettingsOf(realmId: string, displayName: string): RealmSettings
+    /**
+     * Sets a source's settings on an open realm live (no restart), persists them, and reopens the realm on the new
+     * settings. A realm whose sources come from a configuration file is the platform's: it is refused
+     * (FileConfiguredRealmError). An unknown realm, or settings that do not validate, throw before anything is persisted.
+     */
+    public async ConfigureSource(realmId: string, kind: RealmSourceKind, settings: Record<string, unknown>): Promise<IdpRealm>
+    {
+        return await this.Reopen(realmId, displayName => this.runtime.ConfigureSource(realmId, displayName, kind, settings));
+    }
+
+    /** Removes a source from an open realm live, persists, and reopens; refuses a file-configured realm as ConfigureSource does. */
+    public async RemoveSource(realmId: string, kind: RealmSourceKind): Promise<IdpRealm>
+    {
+        return await this.Reopen(realmId, displayName => this.runtime.RemoveSource(realmId, displayName, kind));
+    }
+
+    private async Reopen(realmId: string, settingsOf: (displayName: string) => Promise<RealmSettings>): Promise<IdpRealm>
+    {
+        const realm = this.realms.get(realmId);
+        if (realm === undefined)
+        {
+            throw new ReservedRealmError(realmId);
+        }
+        if (this.configured.has(realmId))
+        {
+            throw new FileConfiguredRealmError(realmId);
+        }
+        const reopened = await this.opener.Open(await settingsOf(realm.DisplayName));
+        this.realms.set(realmId, reopened);
+        return reopened;
+    }
+
+    private async SettingsOf(realmId: string, displayName: string): Promise<RealmSettings>
     {
         const configuration = this.configured.get(realmId);
-        return configuration === undefined
-            ? RealmSettings.Default(realmId, displayName)
-            : RealmSettings.From(realmId, displayName, configuration.Configuration);
+        if (configuration !== undefined)
+        {
+            return RealmSettings.From(realmId, displayName, configuration.Configuration);
+        }
+        return (await this.runtime.SettingsOf(realmId, displayName)) ?? RealmSettings.Default(realmId, displayName);
     }
 }

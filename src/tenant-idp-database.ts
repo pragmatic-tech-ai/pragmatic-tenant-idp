@@ -4,6 +4,7 @@ import { PostgresPoolFactory } from '@pragmatic-tech-ai/pragmatic-realm-custom';
 import { SqlAuditRepository, SqlThrottleRepository } from '@pragmatic-tech-ai/pragmatic-app-host';
 import { SqlIdpClientStore } from './sql-idp-client-store.js';
 import { SqlIdpRealmCatalogue } from './sql-idp-realm-catalogue.js';
+import { SqlRealmConfigurations } from './sql-realm-configurations.js';
 import { SqlIdpAccountProfiles } from './sql-idp-account-profiles.js';
 import { SqlIdpFederatedAccounts } from './sql-idp-federated-accounts.js';
 import { SqlAuthorizationCodeStore } from './sql-authorization-code-store.js';
@@ -37,6 +38,7 @@ export class TenantIdpStores
         public readonly HostAudit: SqlAuditRepository,
         public readonly Clients: SqlIdpClientStore,
         public readonly Realms: SqlIdpRealmCatalogue,
+        public readonly Configurations: SqlRealmConfigurations,
         public readonly Profiles: SqlIdpAccountProfiles,
         public readonly Federated: SqlIdpFederatedAccounts,
         public readonly Codes: SqlAuthorizationCodeStore,
@@ -124,6 +126,7 @@ export class TenantIdpDatabase
             await SqlAuditRepository.Open(s),
             await SqlIdpClientStore.Open(s),
             await SqlIdpRealmCatalogue.Open(s),
+            await SqlRealmConfigurations.Open(s),
             await SqlIdpAccountProfiles.Open(s),
             await SqlIdpFederatedAccounts.Open(s),
             await SqlAuthorizationCodeStore.Open(s, now),

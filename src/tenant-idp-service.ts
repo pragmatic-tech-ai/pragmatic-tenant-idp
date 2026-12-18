@@ -17,7 +17,8 @@ import { IdpRealmSet, type IRealmOpener } from './idp-realm-set.js';
 import type { IdpSigningKey } from './idp-signing-key.js';
 import type { IdpTlsIdentity } from './idp-tls-identity.js';
 import { ProtocolEndpoints } from './protocol-endpoints.js';
-import type { IRealmSecretsHome, RealmConfiguration } from './realm-configuration-reader.js';
+import { RealmConfigurationReader, type IRealmSecretsHome, type RealmConfiguration } from './realm-configuration-reader.js';
+import { RealmSourceConfigurator } from './realm-source-configurator.js';
 import type { RealmSettings } from './realm-settings.js';
 import { RealmTokenIssuer } from './realm-token-issuer.js';
 import { AccessTokenIssuer } from './tokens/access-token-issuer.js';
@@ -127,8 +128,9 @@ export interface TenantIdpServiceOptions
     Tls?: IdpTlsIdentity;
     /** The admin API's tokens; absent: no admin API. */
     AdminTokens?: readonly string[];
-    /** Where the admin API writes realm secrets; absent: the realm's sealed store in the service's database. */
-    SecretsHome?: IRealmSecretsHomeStores;
+    /** Where the admin API writes realm secrets, and where runtime source configuration resolves their references;
+     *  absent: the realm's sealed store in the service's database. */
+    SecretsHome?: IRealmSecretsHome & IRealmSecretsHomeStores;
     SourceClients?: IdpSourceClients;
     Now?: () => Date;
 }
@@ -177,7 +179,9 @@ export class TenantIdpService
         const stores = await options.Database.Stores(now);
         const applications = options.Applications.map(descriptor => ApplicationDeclaration.FromDescriptor(descriptor));
         const opener = new TenantIdpRealmOpener(options, stores, applications, now);
-        const realms = await IdpRealmSet.Open(opener, stores.Realms, options.Configurations);
+        const secretsHome = options.SecretsHome ?? new TenantIdpSecretsHome(options.Database, options.MasterKey, undefined);
+        const configurator = new RealmSourceConfigurator(stores.Configurations, new RealmConfigurationReader(TenantIdpComponent.Descriptor(), secretsHome));
+        const realms = await IdpRealmSet.Open(opener, stores.Realms, options.Configurations, configurator);
         const roles = new RoleMappingService(TenantRoleRegistry.Standard, stores.Applications, stores.RoleMappings);
         const resolver = new RealmRoleResolver(TenantRoleRegistry.Standard, stores.Applications, stores.RoleMappings);
         const issuer = new RealmTokenIssuer(options.SigningKey, resolver, now);
@@ -197,7 +201,7 @@ export class TenantIdpService
         S.RegisterAssets(routes, options.LoginPage);
         if (options.AdminTokens !== undefined && options.AdminTokens.length > 0)
         {
-            const admin = new IdpAdminEndpoint(options.AdminTokens, new IdpAdminStores(realms, stores.Clients, stores.Sso, stores.RefreshTokens, roles, stores.Applications, options.SecretsHome ?? new TenantIdpSecretsHome(options.Database, options.MasterKey, undefined)));
+            const admin = new IdpAdminEndpoint(options.AdminTokens, new IdpAdminStores(realms, stores.Clients, stores.Sso, stores.RefreshTokens, roles, stores.Applications, secretsHome));
             S.RegisterAdmin(routes, admin);
         }
         const config = new AppHostConfig({
