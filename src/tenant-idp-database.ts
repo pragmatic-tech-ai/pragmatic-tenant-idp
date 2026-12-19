@@ -6,6 +6,7 @@ import { SqlIdpClientStore } from './sql-idp-client-store.js';
 import { SqlIdpRealmCatalogue } from './sql-idp-realm-catalogue.js';
 import { SqlRealmConfigurations } from './sql-realm-configurations.js';
 import { SqlIdpAccountProfiles } from './sql-idp-account-profiles.js';
+import { SqlIdpRealmGroups } from './sql-idp-realm-groups.js';
 import { SqlIdpFederatedAccounts } from './sql-idp-federated-accounts.js';
 import { SqlAuthorizationCodeStore } from './sql-authorization-code-store.js';
 import { SqlSsoSessionStore } from './sql-sso-session-store.js';
@@ -40,6 +41,7 @@ export class TenantIdpStores
         public readonly Realms: SqlIdpRealmCatalogue,
         public readonly Configurations: SqlRealmConfigurations,
         public readonly Profiles: SqlIdpAccountProfiles,
+        public readonly Groups: SqlIdpRealmGroups,
         public readonly Federated: SqlIdpFederatedAccounts,
         public readonly Codes: SqlAuthorizationCodeStore,
         public readonly Sso: SqlSsoSessionStore,
@@ -128,6 +130,7 @@ export class TenantIdpDatabase
             await SqlIdpRealmCatalogue.Open(s),
             await SqlRealmConfigurations.Open(s),
             await SqlIdpAccountProfiles.Open(s),
+            await SqlIdpRealmGroups.Open(s),
             await SqlIdpFederatedAccounts.Open(s),
             await SqlAuthorizationCodeStore.Open(s, now),
             await SqlSsoSessionStore.Open(s, now),

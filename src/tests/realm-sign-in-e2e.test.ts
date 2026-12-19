@@ -8,6 +8,7 @@ import { IdentityPlatformPageConfig, IdentityPlatformRestClient } from '@pragmat
 import { IdpSourceClients } from '../idp-realm.js';
 import { RealmIssuer } from '@pragmatic-tech-ai/pragmatic-identity';
 import { RealmTestConfiguration } from './realm-test-configuration.js';
+import { SqlIdpRealmGroups } from '../sql-idp-realm-groups.js';
 import { TenantIdpTestHost } from './tenant-idp-test-host.js';
 
 class EndToEndFixture
@@ -97,6 +98,20 @@ describe('end to end: a relying party signs in through the realm sign-in service
         const loggedOut = await host.Http.Send('GET', host.Issuer(F.Tenant) + RealmIssuer.LogoutPath + '?' + new URLSearchParams({ id_token_hint: refreshed!.IdToken }).toString(), { Headers: { cookie: signedIn.Cookie! } });
         assert.equal(loggedOut.Status, 200);
         assert.equal(await rp.Refresh(client, refreshed!.RefreshToken!, F.PrincipalId), null, 'logout ended the refresh tokens of the session');
+    });
+
+    it('local account: its realm-group memberships are emitted in the groups claim (federated-parent IdP)', async () =>
+    {
+        assert.equal((await host.Admin('POST', F.Tenant + '/groups', { group: '/operators' })).Status, 200);
+        assert.equal((await host.Admin('POST', F.Tenant + '/group-members', { group: '/operators', principalId: F.PrincipalId })).Status, 200);
+        const client = ClientOf(F.Tenant);
+        const begun = await rp.Begin(client);
+        const signedIn = await browser.SignIn(begun.Url, { method: 'password', email: F.Email, password: F.Password });
+        const outcome = await rp.CompleteWithTokens(client, signedIn.Code, signedIn.State);
+        const stored = await SqlIdpRealmGroups.Open(host.Session);
+        assert.deepEqual(await stored.GroupsOf(F.Tenant, F.PrincipalId), ['/operators'], 'the member is recorded in the realm group');
+        const payload = JSON.parse(Buffer.from(outcome.Tokens!.IdToken.split('.')[1], 'base64url').toString('utf8'));
+        assert.deepEqual(payload.groups, ['/operators'], 'the signed-in account carries its group in the id token');
     });
 
     it('Identity Platform account (fake): signs up, verifies, signs in, gets its application role, refreshes, logs out', async () =>

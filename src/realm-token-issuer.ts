@@ -35,6 +35,9 @@ export class RealmTokenIssuer
     private static readonly EmailClaim = 'email';
     private static readonly EmailVerifiedClaim = 'email_verified';
     private static readonly NameClaim = 'name';
+    /** The OIDC-conventional claim the realm emits the sign-in's group paths in. A realm that federates up to this one as
+     *  its parent reads it (its `groupsClaim`, default `groups`) to map an org group to a realm role (federated-parent IdP). */
+    private static readonly GroupsClaim = 'groups';
     private static readonly MillisPerSecond = 1000;
 
     private readonly access: AccessTokenIssuer;
@@ -77,6 +80,12 @@ export class RealmTokenIssuer
         if (signIn.Name !== '')
         {
             claims[T.NameClaim] = signIn.Name;
+        }
+        // The sign-in's groups (an upstream's groups claim, or a local account's realm-group memberships), emitted so a
+        // realm federating up to this one reads them; omitted when empty, so a sign-in with no groups is unchanged.
+        if (signIn.Groups.length > 0)
+        {
+            claims[T.GroupsClaim] = [...signIn.Groups];
         }
         const idToken = await this.signingKey.Sign(claims);
         const access = await this.access.Issue(realm, client, signIn, roleClaims, familyId, iat);
