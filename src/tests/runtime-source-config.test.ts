@@ -128,4 +128,18 @@ describe('runtime source configuration (T-A1)', () =>
             await restarted.Close();
         }
     });
+
+    it('takes an inline caBundle for a parent on a private CA, and refuses one that holds no certificate', async () =>
+    {
+        const pem = '-----BEGIN CERTIFICATE-----\nMIIBTESTONLY\n-----END CERTIFICATE-----\n';
+        const settings = { clientId: 'broker', issuer: F.UpstreamIssuer, clientSecret: 'secret:realm/' + F.SecretName };
+        const bad = await host.Admin('PUT', F.Realm + '/sources/parent', { ...settings, caBundle: 'not a certificate' });
+        assert.equal(bad.Status, 400, bad.Text);
+        assert.equal(bad.Json().error, 'invalid_source');
+        assert.equal(host.Service.Realms.For(F.Realm)!.Settings.Upstream('parent'), undefined, 'a refused document leaves no source');
+        const ok = await host.Admin('PUT', F.Realm + '/sources/parent', { ...settings, delegate: false, caBundle: pem });
+        assert.equal(ok.Status, 200, ok.Text);
+        assert.equal(host.Service.Realms.For(F.Realm)!.Settings.Upstream('parent')?.CaBundle, pem.trim());
+        assert.equal((await host.Admin('DELETE', F.Realm + '/sources/parent')).Status, 200);
+    });
 });
