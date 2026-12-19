@@ -299,6 +299,13 @@
           "required": false,
           "secret": false,
           "description": "A PEM CA bundle file trusted besides the public roots (a parent on a private CA)."
+        },
+        {
+          "name": "caBundle",
+          "type": "string",
+          "required": false,
+          "secret": false,
+          "description": "PEM CA certificate(s) trusted besides the public roots, for this parent only (a throwaway parent on a private CA); wins over caBundleFile."
         }
       ]
     },

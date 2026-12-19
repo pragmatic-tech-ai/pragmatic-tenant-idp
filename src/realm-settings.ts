@@ -89,6 +89,8 @@ export class UpstreamSourceSettings
         public readonly HostedDomain: string | undefined,
         public readonly EntraTenantId: string | undefined,
         public readonly CaBundleFile: string | undefined,
+        /** The PEM CA certificate(s) inline, trusted besides the public roots for this source only; wins over `CaBundleFile`. */
+        public readonly CaBundle: string | undefined,
         /** Whether the realm delegates human sign-in straight to this source (the parent) instead of listing sources. */
         public readonly Delegate: boolean)
     {
@@ -127,6 +129,7 @@ export class RealmSettings
     private static readonly UpstreamKinds: readonly RealmSourceKind[] = [RealmSourceKind.Google, RealmSourceKind.Entra, RealmSourceKind.Oidc, RealmSourceKind.Pragmatic, RealmSourceKind.Parent];
     private static readonly CoreForbidden = 'the core option is the container\'s, not a realm\'s';
     private static readonly MissingValue = 'missing setting ';
+    private static readonly NoCertificate = 'no PEM certificate in setting ';
     private static readonly AccessBoundsMessage = ' must be between ' + O.MinAccessTokenLifetime + ' and ' + O.MaxAccessTokenLifetime;
     private static readonly Dot = '.';
     private static readonly MillisPerSecond = 1000;
@@ -224,6 +227,7 @@ export class RealmSettings
             reader.String(kind, O.HostedDomain),
             reader.String(kind, O.TenantId),
             reader.String(kind, O.CaBundleFile),
+            reader.Pem(kind, O.CaBundle),
             reader.Boolean(kind, O.Delegate) ?? (kind === RealmSourceKind.Parent));
     }
 
@@ -245,6 +249,11 @@ export class RealmSettings
         return option + RealmSettings.Dot + setting;
     }
 
+    public static NoCertificateMessage(option: string, setting: string): string
+    {
+        return RealmSettings.NoCertificate + RealmSettings.Where(option, setting);
+    }
+
     public static MissingMessage(option: string, setting: string): string
     {
         return RealmSettings.MissingValue + RealmSettings.Where(option, setting);
@@ -254,6 +263,8 @@ export class RealmSettings
 /** Typed reads of a realm's runtime configuration (the validator already checked the types). */
 class RealmSettingsReader
 {
+    private static readonly CertificateMarker = '-----BEGIN CERTIFICATE-----';
+
     public constructor(private readonly realm: string, private readonly configuration: RuntimeConfiguration)
     {
     }
@@ -262,6 +273,17 @@ class RealmSettingsReader
     {
         const value = this.configuration.Value(option, setting);
         return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+    }
+
+    /** A PEM certificate bundle setting: undefined when absent, refused (fail closed) when present but holding no certificate. */
+    public Pem(option: string, setting: string): string | undefined
+    {
+        const value = this.String(option, setting);
+        if (value !== undefined && !value.includes(RealmSettingsReader.CertificateMarker))
+        {
+            throw new RealmSettingsError(this.realm, RealmSettings.NoCertificateMessage(option, setting));
+        }
+        return value;
     }
 
     public RequiredString(option: string, setting: string): string

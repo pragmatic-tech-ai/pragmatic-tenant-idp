@@ -102,6 +102,7 @@ export class TenantIdpComponent
             { name: O.Label, type: SettingType.String, description: 'The sign-in button\'s text when the realm lists the parent instead of delegating to it.' },
             { name: O.Delegate, type: SettingType.Boolean, description: 'Redirect human sign-in straight to the parent instead of listing sources (default true); local accounts still sign in.' },
             { name: O.CaBundleFile, type: SettingType.String, description: 'A PEM CA bundle file trusted besides the public roots (a parent on a private CA).' },
+            { name: O.CaBundle, type: SettingType.String, description: 'PEM CA certificate(s) trusted besides the public roots, for this parent only (a throwaway parent on a private CA); wins over caBundleFile.' },
         ],
     };
 

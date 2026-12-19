@@ -42,6 +42,8 @@ export class TenantIdpOptions
     public static readonly GroupsClaim = 'groupsClaim';
     public static readonly Label = 'label';
     public static readonly CaBundleFile = 'caBundleFile';
+    /** The PEM CA certificate(s) itself, inline (a parent on a private CA whose certificate the platform delivered: a throwaway parent). */
+    public static readonly CaBundle = 'caBundle';
     /** Whether the realm delegates human sign-in straight to this source (its parent) instead of listing sources. */
     public static readonly Delegate = 'delegate';
 

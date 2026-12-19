@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AuthMethod, AuthenticatedResult, Credential, DelegationDepth, IdentityConfig, PresentedSecret, Realm, RealmKind, type ISecretStore, type Principal, RealmIssuer } from '@pragmatic-tech-ai/pragmatic-identity';
-import { ClaimArrayGroupStrategy, ClaimsMapper, GenericOidcProfile, JwksCache, OidcAuthenticator, OidcDiscovery, OidcHttpClients, OidcResolvedConfig, OidcSettingKeys, type IHttpClient, type IOidcFlowStateStore, type OidcFlowState, type OidcProviderProfile } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc';
+import { ClaimArrayGroupStrategy, ClaimsMapper, GenericOidcProfile, JwksCache, OidcAuthenticator, OidcDiscovery, OidcHttpClients, CaTrustingHttpClient, OidcResolvedConfig, OidcSettingKeys, type IHttpClient, type IOidcFlowStateStore, type OidcFlowState, type OidcProviderProfile } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc';
 import { GoogleIdentityProfile } from '@pragmatic-tech-ai/pragmatic-identity-source-google';
 import { MicrosoftEntraProfile } from '@pragmatic-tech-ai/pragmatic-identity-source-entra';
 import { PragmaticIdentityProfile } from '@pragmatic-tech-ai/pragmatic-identity-source-pragmatic';
@@ -117,6 +117,8 @@ export class UpstreamSignIn
     public static readonly EmailClaim = 'email';
     public static readonly NameClaim = 'name';
     private static readonly NoValue = '';
+    private static readonly CertificateMarker = '-----BEGIN CERTIFICATE-----';
+    private static readonly NoInlineCertificate = 'the source caBundle holds no PEM certificate';
 }
 
 /**
@@ -188,10 +190,25 @@ export class UpstreamOidcSource
         });
     }
 
+    /** The HTTP client a source reaches its provider with: one trusting the inline `caBundle` (else the `caBundleFile`) besides the public roots, or the plain one. */
+    private static ClientFor(settings: UpstreamSourceSettings): IHttpClient
+    {
+        const pem = settings.CaBundle?.trim() ?? '';
+        if (pem === '')
+        {
+            return OidcHttpClients.Create(settings.CaBundleFile);
+        }
+        if (!pem.includes(UpstreamOidcSource.CertificateMarker))
+        {
+            throw new Error(UpstreamOidcSource.NoInlineCertificate);
+        }
+        return new CaTrustingHttpClient(pem);
+    }
+
     /** The source a realm's settings describe; `http` overrides the client (tests), else one trusting its CA bundle. */
     public static For(settings: UpstreamSourceSettings, realmId: string, issuer: string, flowStates: IOidcFlowStateStore, http?: IHttpClient, now?: () => Date): UpstreamOidcSource
     {
-        const client = http ?? OidcHttpClients.Create(settings.CaBundleFile);
+        const client = http ?? UpstreamOidcSource.ClientFor(settings);
         return new UpstreamOidcSource(settings, UpstreamOidcSource.ProfileOf(settings), UpstreamOidcSource.ProviderSettingsOf(settings), realmId, issuer, flowStates, client, now);
     }
 
