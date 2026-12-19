@@ -117,8 +117,6 @@ export class UpstreamSignIn
     public static readonly EmailClaim = 'email';
     public static readonly NameClaim = 'name';
     private static readonly NoValue = '';
-    private static readonly CertificateMarker = '-----BEGIN CERTIFICATE-----';
-    private static readonly NoInlineCertificate = 'the source caBundle holds no PEM certificate';
 }
 
 /**
@@ -135,6 +133,8 @@ export class UpstreamSignIn
 export class UpstreamOidcSource
 {
     private static readonly PackId = 'tenant-idp-upstream';
+    private static readonly CertificateMarker = '-----BEGIN CERTIFICATE-----';
+    private static readonly NoInlineCertificate = 'the source caBundle holds no PEM certificate';
     private static readonly ClientSecretParam = 'client_secret';
     private static readonly DefaultLabels: ReadonlyMap<RealmSourceKind, string> = new Map([
         [RealmSourceKind.Google, 'Google'],
